@@ -50,6 +50,21 @@ class PoissonProcess(StochasticProcess):
             int(poisson.ppf(1 - 1e-10, rate * hours)),
         )
 
+    def _pmf(
+        self,
+        start: datetime,
+        end: datetime,
+    ) -> xr.DataArray:
+        rate = sum(self._rates.values())
+        hours = (end - start).total_seconds() / 3600
+        counts = np.arange(self._max_count(start, end) + 1)
+
+        return xr.DataArray(
+            poisson.pmf(counts, rate * hours),
+            dims=("count",),
+            coords={"count": counts},
+        )
+
     def _hourly_pmf(
         self,
         start: datetime,
@@ -123,39 +138,20 @@ class PoissonProcess(StochasticProcess):
             other=1,
         )
 
-        return (
-            conditional_marks * (rates / rates.sum())
-        ).expand_dims(
-            occurrence=np.arange(1, self._max_count(start, end) + 1)
-        )
+        return conditional_marks * (rates / rates.sum())
 
     def _intensity(
         self,
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        historical = [
-            self._inputs.presence["start"].min(),
-            self._inputs.presence["end"].max(),
-        ]
-
-        forecast = [
+        times = [
             start,
             *(b for _, b in self._hourly_intervals(start, end)),
         ]
 
-        rates = xr.DataArray(
+        return xr.DataArray(
             list(self._rates.values()),
             dims=("subject",),
             coords={"subject": list(self._rates)},
-        )
-
-        return rates.expand_dims(
-            time=[*historical, *forecast],
-        ).assign_coords(
-            phase=(
-                "time",
-                ["historical"] * len(historical)
-                + ["forecast"] * len(forecast),
-            )
-        )
+        ).expand_dims(time=times)

@@ -28,11 +28,20 @@ class StochasticProcess(ABC):
         end: datetime,
     ) -> Outputs:
         return Outputs(
+            pmf=self._pmf(start, end),
             hourly_pmf=self._hourly_pmf(start, end),
             cdf=self._cdf(start, end),
             mark_distribution=self._forecast_mark_distribution(start, end),
             intensity=self._intensity(start, end),
         )
+
+    @abstractmethod
+    def _pmf(
+        self,
+        start: datetime,
+        end: datetime,
+    ) -> xr.DataArray:
+        ...
 
     @abstractmethod
     def _hourly_pmf(
@@ -135,18 +144,4 @@ class StochasticProcess(ABC):
                 "subject": subjects,
                 "ka_score": scores,
             },
-        )
-
-    @staticmethod
-    def _build_outputs(
-        hourly_probability_mass: xr.DataArray,
-        cumulative_probability: xr.DataArray,
-        mark_distribution: xr.DataArray,
-        intensity: xr.DataArray,
-    ) -> Outputs:
-        return Outputs(
-            hourly_probability_mass=hourly_probability_mass,
-            cumulative_probability=cumulative_probability,
-            mark_distribution=mark_distribution,
-            intensity=intensity,
         )

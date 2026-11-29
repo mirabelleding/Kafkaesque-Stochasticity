@@ -98,6 +98,7 @@ forecasts = model.predict(
 #### Outputs
 
 ```python
+forecasts.pmf
 forecasts.hourly_pmf
 forecasts.cdf
 forecasts.mark_distribution
@@ -106,7 +107,8 @@ forecasts.intensity
 
 | Attribute | Dimensions | Description |
 |---|---|---|
-| `hourly_probability_mass` | `hour × count` | Probability mass function of occurrence counts within each forecast hour. |
+| `pmf` | `count` | Probability mass function of occurrence counts over the entire forecast horizon. |
+| `hourly_pmf` | `hour × count` | Probability mass function of occurrence counts within each forecast hour. |
 |`cumulative_probability`|`time`|Cumulative density function of the next occurrence time.|
 | `mark_distribution` | `occurrence × subject × ka_score` | Joint subject and Kafkaesque Absurdity Score probability distribution for each occurrence position within the forecast period. |
 | `intensity` | `time` | Historical fitted intensity and forecasted expected instaneous rates.|

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Self
 
 from kafkaesque_stochasticity.core.inputs import Inputs
