@@ -7,11 +7,15 @@ import numpy as np
 import xarray as xr
 from scipy.optimize import minimize
 from scipy.special import logsumexp
-from scipy.stats import poisson
-
-from kafkaesque_stochasticity.core.outputs import Outputs
 
 from .base import StochasticProcess
+from .common import poisson as _poisson
+from .common.calendar import (
+    calendar_exposure,
+    calendar_values,
+    hourly_intervals,
+    interval_durations,
+)
 
 
 class CalendarPoissonProcess(StochasticProcess):
@@ -32,7 +36,7 @@ class CalendarPoissonProcess(StochasticProcess):
         active_exposure = exposure[active]
         log_exposure = np.full_like(
             active_exposure, -np.inf
-        )   # represent zero exposure as log(0) = -inf
+        )  # represent zero exposure as log(0) = -inf
 
         np.log(
             active_exposure,
@@ -42,7 +46,7 @@ class CalendarPoissonProcess(StochasticProcess):
 
         result = minimize(
             self._objective,
-            np.zeros(31),   # initialize parameters; 7 weekday coefficients + 24 hourly coefficients
+            np.zeros(31),  # initialize parameters; 7 weekday coefficients + 24 hourly coefficients
             args=(totals[active], observed, log_exposure),
             method="L-BFGS-B",
             jac=True,
@@ -114,25 +118,17 @@ class CalendarPoissonProcess(StochasticProcess):
     def _calendar_data(
         self,
     ) -> tuple[np.ndarray, np.ndarray]:
+        exposure = calendar_exposure(
+            self._inputs.presence,
+            self._subjects,
+        )
+
         subject_index = {
             subject: i
             for i, subject in enumerate(self._subjects)
         }
 
-        exposure = np.zeros((len(self._subjects), 7, 24))
-        counts = np.zeros_like(exposure)    # creating occurrence tensor; shape: (# of subjects, 7, 24)
-
-        for subject, start, end in (
-            self._inputs.presence
-            .select("subject", "start", "end")
-            .iter_rows()
-        ):
-            i = subject_index[subject]
-
-            for a, b in self._hourly_intervals(start, end):
-                exposure[i, a.weekday(), a.hour] += (
-                    (b - a).total_seconds() / 3600
-                )
+        counts = np.zeros_like(exposure)  # creating occurrence tensor; shape: (# of subjects, 7, 24)
 
         for subject, timestamp in (
             self._inputs.occurrences
@@ -151,12 +147,10 @@ class CalendarPoissonProcess(StochasticProcess):
         self,
         times: list[datetime],
     ) -> np.ndarray:
-        factors = np.array([
-            self._calendar[t.weekday(), t.hour]
-            for t in times
-        ])
-
-        return factors[:, None] * self._rates
+        return (
+            calendar_values(self._calendar, times)[:, None]
+            * self._rates
+        )
 
     # Expected occurrence count during each forecast interval.
     def _interval_means(
@@ -164,31 +158,15 @@ class CalendarPoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> np.ndarray:
-        intervals = self._hourly_intervals(start, end)
+        intervals = hourly_intervals(start, end)
 
         rates = self._rates_at([
             a for a, _ in intervals
         ])
 
-        durations = np.array([
-            (b - a).total_seconds() / 3600
-            for a, b in intervals
-        ])
-
-        return rates.sum(axis=1) * durations
-
-    # Upper bound of the count distribution's numerical support.
-    def _max_count(
-        self,
-        start: datetime,
-        end: datetime,
-    ) -> int:
-        return max(
-            1,
-            int(poisson.ppf(
-                1 - 1e-10,
-                self._interval_means(start, end).sum(),
-            )),
+        return (
+            rates.sum(axis=1)
+            * interval_durations(intervals)
         )
 
     def _pmf(
@@ -196,13 +174,8 @@ class CalendarPoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        mean = self._interval_means(start, end).sum()
-        counts = np.arange(self._max_count(start, end) + 1)
-
-        return xr.DataArray(
-            poisson.pmf(counts, mean),
-            dims=("count",),
-            coords={"count": counts},
+        return _poisson.pmf(
+            self._interval_means(start, end).sum()
         )
 
     def _hourly_pmf(
@@ -210,17 +183,9 @@ class CalendarPoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        intervals = self._hourly_intervals(start, end)
-        means = self._interval_means(start, end)
-        counts = np.arange(self._max_count(start, end) + 1)
-
-        return xr.DataArray(
-            poisson.pmf(counts, means[:, None]),
-            dims=("hour", "count"),
-            coords={
-                "hour": [a for a, _ in intervals],
-                "count": counts,
-            },
+        return _poisson.hourly_pmf(
+            self._interval_means(start, end),
+            [a for a, _ in hourly_intervals(start, end)],
         )
 
     def _cdf(
@@ -228,18 +193,9 @@ class CalendarPoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        times = [
-            start,
-            *(b for _, b in self._hourly_intervals(start, end)),
-        ]
-
-        means = self._interval_means(start, end)
-        cumulative = np.r_[0, np.cumsum(means)]
-
-        return xr.DataArray(
-            -np.expm1(-cumulative),
-            dims=("time",),
-            coords={"time": times},
+        return _poisson.waiting_time_cdf(
+            self._interval_means(start, end),
+            [start, *(b for _, b in hourly_intervals(start, end))],
         )
 
     def _forecast_mark_distribution(
@@ -247,25 +203,11 @@ class CalendarPoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        marks = self._marks.reindex(
-            subject=self._subjects,
-            fill_value=0,
-        )
-
-        subject_probabilities = marks.sum("ka_score")
-
-        rates = xr.DataArray(
+        return _poisson.mark_distribution(
+            self._marks,
             self._rates,
-            dims=("subject",),
-            coords={"subject": self._subjects},
+            self._subjects,
         )
-
-        conditional_marks = marks / subject_probabilities.where(
-            subject_probabilities > 0,
-            other=1,
-        )
-
-        return conditional_marks * (rates / rates.sum())
 
     def _intensity(
         self,
@@ -274,7 +216,7 @@ class CalendarPoissonProcess(StochasticProcess):
     ) -> xr.DataArray:
         times = [
             start,
-            *(b for _, b in self._hourly_intervals(start, end)),
+            *(b for _, b in hourly_intervals(start, end)),
         ]
 
         return xr.DataArray(

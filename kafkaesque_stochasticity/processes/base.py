@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import ClassVar, Self
 
 import numpy as np
@@ -74,27 +74,6 @@ class StochasticProcess(ABC):
         end: datetime,
     ) -> xr.DataArray:
         ...
-
-    @staticmethod
-    def _hourly_intervals(
-        start: datetime,
-        end: datetime,
-    ) -> tuple[tuple[datetime, datetime], ...]:
-        intervals = []
-        current = start
-
-        while current < end:
-            next_hour = current.replace(
-                minute=0,
-                second=0,
-                microsecond=0,
-            ) + timedelta(hours=1)
-
-            boundary = min(next_hour, end)
-            intervals.append((current, boundary))
-            current = boundary
-
-        return tuple(intervals)
 
     def _observation_exposure(self) -> dict[str, float]:
         return dict(
