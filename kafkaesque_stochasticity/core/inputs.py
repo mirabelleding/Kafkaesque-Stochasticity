@@ -33,6 +33,7 @@ class Inputs:
 
         if presence is not None:
             validate_occurrence_presence(occurrences, presence)
+            presence = _filter_presence(occurrences, presence)
 
         else:
             start = occurrences["occurred_at"].min()
@@ -185,3 +186,23 @@ def validate_occurrence_presence(
         raise ValueError(
             "Occurrences outside subject presence intervals."
         )
+
+def _filter_presence(
+    occurrences: pl.DataFrame,
+    presence: pl.DataFrame,
+) -> pl.DataFrame:
+    subjects = occurrences.select("subject").unique()
+
+    excluded = (
+        presence.select("subject")
+        .unique()
+        .join(subjects, on="subject", how="anti")
+    )
+
+    if not excluded.is_empty():
+        print(
+            "Subjects without occurrences excluded from modelling: ",
+            ", ".join(sorted(excluded["subject"].to_list())),
+        )
+
+    return presence.join(subjects, on="subject", how="semi")

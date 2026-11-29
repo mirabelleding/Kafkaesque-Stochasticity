@@ -8,7 +8,7 @@ This study examines the stochastic behaviour of Kafkaesque occurrences amidst th
 
 ## Data Structures
 
-### Kafkaesque Occurrences
+### Occurrences
 
 ```json
 {
@@ -74,7 +74,7 @@ The model accepts occurrence records and optional subject-presence data as `mapp
 
 ```python
 model = KafkaesqueModel(
-    records=records,
+    occurrences=occurrences,
     presence=presence,
     process="mmpp",
 )

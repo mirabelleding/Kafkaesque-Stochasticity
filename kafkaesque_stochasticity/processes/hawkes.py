@@ -39,14 +39,9 @@ class HawkesProcess(StochasticProcess):
         ])
 
         baseline = totals / exposure
-        active = totals > 0
-        active_histories = [
-            history for history, include in zip(histories, active)
-            if include
-        ]
 
         bounds = [
-            *[(-30, 0)] * active.sum(),
+            *[(-30, 0)] * len(baseline),
             (0, 1 - 1e-6),
             (np.log(1 / (365 * 24)), np.log(3600)),
         ]
@@ -54,8 +49,8 @@ class HawkesProcess(StochasticProcess):
         results = [
             minimize(
                 self._objective,
-                np.r_[np.zeros(active.sum()), 0.2, np.log(decay)],
-                args=(active_histories, baseline[active]),
+                np.r_[np.zeros_like(baseline), 0.2, np.log(decay)],
+                args=(histories, baseline),
                 method="L-BFGS-B",
                 bounds=bounds,
             )
@@ -79,8 +74,7 @@ class HawkesProcess(StochasticProcess):
         self._beta = float(np.exp(result.x[-1]))
         self._alpha = self._eta * self._beta
 
-        self._rates = baseline.copy()
-        self._rates[active] *= np.exp(result.x[:-2])
+        self._rates = baseline * np.exp(result.x[:-2])
 
         self._initial_excitation = _hawkes.initial_excitation(
             histories, self._alpha, self._beta,

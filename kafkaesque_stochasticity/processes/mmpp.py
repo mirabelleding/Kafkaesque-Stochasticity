@@ -33,7 +33,6 @@ class MMPPProcess(StochasticProcess):
         totals = history.subject_counts.sum(axis=0)
         exposure = history.durations @ history.presence
         baseline = totals / exposure
-        active = totals > 0
 
         mark_counts = history.mark_counts.sum(axis=0) + 0.5
         reference = mark_counts / mark_counts.sum()
@@ -42,7 +41,7 @@ class MMPPProcess(StochasticProcess):
         tilt = tilt[:-1] - tilt[-1]
 
         bounds = [
-            *[(-30, 20)] * int(active.sum()),
+            *[(-30, 20)] * len(baseline),
             (0, np.log(1000)),
             *[(np.log(1 / 8760), np.log(1.0))] * 2,
             *[(-20, 20)] * (2 * (len(reference) - 1)),
@@ -52,7 +51,7 @@ class MMPPProcess(StochasticProcess):
             minimize(
                 self._objective,
                 np.r_[
-                    np.zeros(active.sum()),
+                    np.zeros_like(baseline),
                     np.log(contrast),
                     np.log([1 / low_duration, 1 / high_duration]),
                     logits - direction * tilt,
@@ -87,7 +86,7 @@ class MMPPProcess(StochasticProcess):
         self._generator = _mmpp.generator(self._transition_rates)
         self._stationary = _mmpp.stationary(self._transition_rates)
         self._state_marks = np.exp(log_marks)
-        self._contrast = float(np.exp(result.x[active.sum()]))
+        self._contrast = float(np.exp(result.x[len(baseline)]))
 
         self._log_likelihood, states = _mmpp.filter_history(
             history,
@@ -112,15 +111,9 @@ class MMPPProcess(StochasticProcess):
         params: np.ndarray,
         baseline: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        active = baseline > 0
-        active_rates, transition_rates, log_marks = _mmpp.unpack_parameters(
-            params, baseline[active], len(self._scores),
+        return _mmpp.unpack_parameters(
+            params, baseline, len(self._scores),
         )
-
-        rates = np.zeros((2, len(baseline)))
-        rates[:, active] = active_rates
-
-        return rates, transition_rates, log_marks
 
     def _objective(
         self,

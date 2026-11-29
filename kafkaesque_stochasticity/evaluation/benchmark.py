@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 from inspect import isabstract
-from pprint import pprint
 from time import perf_counter
 
 from kafkaesque_stochasticity.core._types import RecordsInput
@@ -12,13 +11,12 @@ from kafkaesque_stochasticity.processes.base import StochasticProcess
 
 
 def benchmark_models(
-    records: RecordsInput,
+    occurrences: RecordsInput,
     presence: RecordsInput | None = None,
     *,
     start: str | datetime,
     end: str | datetime,
     processes: Sequence[str] | None = None,
-    verbose: bool = False,
 ) -> dict:
     processes = (
         tuple(
@@ -34,7 +32,7 @@ def benchmark_models(
 
     for process in processes:
         model = KafkaesqueModel(
-            records=records,
+            occurrences=occurrences,
             presence=presence,
             process=process,
         )
@@ -54,8 +52,8 @@ def benchmark_models(
         )
 
         results[process] = {
-            "fit_s": round(fit_time, 4),
-            "predict_s": round(predict_time, 4),
+                "fit_time": f"{fit_time:.4f}s",
+                "predict_time": f"{predict_time:.4f}s",
             **({
                 "iterations": result.nit,
                 "objective_evaluations": result.nfev,
@@ -64,9 +62,5 @@ def benchmark_models(
                 "message": str(result.message),
             } if result is not None else {}),
         }
-
-        if verbose:
-            print(f"\n{process}")
-            pprint(results[process], sort_dicts=False)
 
     return results

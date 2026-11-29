@@ -39,14 +39,9 @@ class CalendarHawkesProcess(StochasticProcess):
         ], dtype=float)
 
         baseline = totals / exposure.sum(axis=(1, 2))
-        active = totals > 0
-        active_histories = [
-            history for history, include in zip(histories, active)
-            if include
-        ]
 
         bounds = [
-            *[(-30, 30)] * active.sum(),
+            *[(-30, 30)] * len(baseline),
             *[(-10, 10)] * 31,
             (0, 1 - 1e-6),
             (np.log(1 / (365 * 24)), np.log(3600)),
@@ -56,12 +51,12 @@ class CalendarHawkesProcess(StochasticProcess):
             minimize(
                 self._objective,
                 np.r_[
-                    np.zeros(active.sum()),
-                    np.zeros(31),  # 7 weekday coefficients + 24 hourly coefficients
+                    np.zeros_like(baseline),
+                    np.zeros(31), # 7 weekday coefficients + 24 hourly coefficients
                     0.2,
                     np.log(decay),
                 ],
-                args=(active_histories, baseline[active], exposure[active]),
+                args=(histories, baseline, exposure),
                 method="L-BFGS-B",
                 bounds=bounds,
             )
@@ -93,8 +88,7 @@ class CalendarHawkesProcess(StochasticProcess):
         self._beta = float(np.exp(result.x[-1]))
         self._alpha = self._eta * self._beta
 
-        self._rates = baseline.copy()
-        self._rates[active] *= np.exp(result.x[:-33])
+        self._rates = baseline * np.exp(result.x[:-33])
 
         self._initial_excitation = _hawkes.initial_excitation(
             histories, self._alpha, self._beta,

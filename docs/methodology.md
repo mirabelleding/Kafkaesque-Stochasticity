@@ -197,8 +197,8 @@ Select regularization strengths through chronological cross-validation, balancin
 
 | Metric | Interpretation |
 |---|---|
-| `fit_s` | Parameter estimation runtime |
-| `predict_s` | Forecast computation runtime |
+| `fit_time` | Parameter estimation runtime |
+| `predict_time` | Forecast computation runtime |
 | `iterations` | Optimizer iteration count |
 | `objective_evaluations` | Number of objective function evaluations |
 | `gradient_evaluations` | Number of gradient evaluations |

@@ -2,16 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import NamedTuple, TYPE_CHECKING
+from typing import NamedTuple
 
 import numpy as np
 import xarray as xr
 from scipy.integrate import quad_vec
 
-from .calendar import elapsed_hours, hourly_intervals
+from kafkaesque_stochasticity.core.inputs import Inputs
 
-if TYPE_CHECKING:
-    from kafkaesque_stochasticity.core.inputs import Inputs
+from .calendar import elapsed_hours, hourly_intervals
 
 
 class History(NamedTuple):

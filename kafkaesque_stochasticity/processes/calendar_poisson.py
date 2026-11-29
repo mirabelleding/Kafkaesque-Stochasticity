@@ -31,23 +31,20 @@ class CalendarPoissonProcess(StochasticProcess):
 
         totals = counts.sum(axis=(1, 2))
         observed = counts.sum(axis=0)
-        active = totals > 0
 
-        active_exposure = exposure[active]
-        log_exposure = np.full_like(
-            active_exposure, -np.inf
-        )  # represent zero exposure as log(0) = -inf
+        # represent zero exposure as log(0) = -inf
+        log_exposure = np.full_like(exposure, -np.inf)
 
         np.log(
-            active_exposure,
+            exposure,
             out=log_exposure,
-            where=active_exposure > 0,
+            where=exposure > 0,
         )
 
         result = minimize(
             self._objective,
             np.zeros(31),  # initialize parameters; 7 weekday coefficients + 24 hourly coefficients
-            args=(totals[active], observed, log_exposure),
+            args=(totals, observed, log_exposure),
             method="L-BFGS-B",
             jac=True,
         )
@@ -57,6 +54,7 @@ class CalendarPoissonProcess(StochasticProcess):
                 f"Calendar Poisson estimation failed: {result.message}"
             )
 
+        self._optimization_result = result
         self._day_effects = result.x[:7]
         self._hour_effects = result.x[7:]
 
@@ -69,12 +67,7 @@ class CalendarPoissonProcess(StochasticProcess):
             exposure * self._calendar
         ).sum(axis=(1, 2))
 
-        self._rates = np.divide(
-            totals,
-            exposure_totals,
-            out=np.zeros_like(totals),
-            where=exposure_totals > 0,
-        )
+        self._rates = totals / exposure_totals
 
         self._marks = self._empirical_mark_distribution()
 

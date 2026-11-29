@@ -25,7 +25,7 @@ class PoissonProcess(StochasticProcess):
         )
 
         self._rates = {
-            subject: counts.get(subject, 0) / hours
+            subject: counts[subject] / hours
             for subject, hours in exposure.items()
         }  # instantaneous rate; i.e. occurrences/h
 

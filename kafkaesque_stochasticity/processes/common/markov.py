@@ -143,9 +143,8 @@ def filter_history(
     interval_factors: np.ndarray | None = None,
     event_factors: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray]:
-    active = rates[0] > 0
     log_emission = (
-        history.subject_counts[:, active] @ np.log(rates[:, active]).T
+        history.subject_counts @ np.log(rates).T
         + history.mark_counts @ log_marks.T
     )
 
@@ -410,11 +409,13 @@ def filter_calendar_history(
     likelihood = float(all_scales[plan.factor_indices].sum())
 
     history = plan.history
-    active = rates[0] > 0
     log_emission = (
-        history.subject_counts[:, active] @ np.log(rates[:, active]).T
+        history.subject_counts @ np.log(rates).T
         + history.mark_counts @ log_marks.T
-        + (history.subject_counts.sum(axis=1) * np.log(calendar.ravel()[plan.event_slots]))[:, None]
+        + (
+            history.subject_counts.sum(axis=1)
+            * np.log(calendar.ravel()[plan.event_slots])
+        )[:, None]
     )
     emission_scale = log_emission.max(axis=1)
     factors[plan.emission_positions] *= np.exp(log_emission - emission_scale[:, None])[:, None, :]

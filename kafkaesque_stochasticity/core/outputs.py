@@ -84,6 +84,7 @@ class Outputs:
             marker_color="#818cf8",
             texttemplate="%{y:.2%}",
             textposition="outside",
+            textangle=0,
             cliponaxis=False,
             hovertemplate=(
                 "Occurrence Count: %{x}<br>"
@@ -93,7 +94,7 @@ class Outputs:
 
         animation = fig.layout.updatemenus[0].buttons[0].args[1]
         animation["transition"]["duration"] = 0
-        animation["frame"]["duration"] = 500
+        animation["frame"]["duration"] = max(1, 10_000 // len(fig.frames))
         animation["frame"]["redraw"] = True
 
         return fig.update_layout(
@@ -109,31 +110,39 @@ class Outputs:
             .reset_index()
         )
 
-        fig = px.line(
-            data,
-            x="time",
-            y="probability",
-            title="Cumulative Probability of Next Occurrence",
-            labels={
-                "time": "Time",
-                "probability": "Cumulative Probability",
-            },
+        fig = go.Figure()
+
+        fig.add_scatter(
+            x=data["time"],
+            y=data["probability"],
+            name="Occurrence Probability",
+            mode="lines",
+            line_color="#81c8f8",
+            line_width=3,
+            hovertemplate="%{y:.4%}<extra>CDF</extra>",
+        )
+
+        fig.add_scatter(
+            x=data["time"],
+            y=1 - data["probability"],
+            name="Survival Probability",
+            mode="lines",
+            line_color="#B84886",
+            line_width=3,
+            hovertemplate="%{y:.4%}<extra>Survival</extra>",
         )
 
         fig.update_yaxes(
-            rangemode="tozero",
-            tickmode="auto",
-            tickformatstops=[
-                {"dtickrange": [None, 0.001], "value": ".2%"},
-                {"dtickrange": [0.001, 0.01], "value": ".1%"},
-                {"dtickrange": [0.01, None], "value": ".0%"},
-            ],
+            range=[0, 1],
+            tickformat=".0%",
+            title="Probability",
         )
-        fig.update_traces(
-            line_width=3,
-            hovertemplate="Cumulative Probability: %{y:.4%}<extra></extra>",
+
+        return fig.update_layout(
+            title="Cumulative Distribution and Survival Functions",
+            xaxis_title="Time",
+            hovermode="x unified",
         )
-        return fig.update_layout(hovermode="x unified")
 
     def _plot_mark_distribution(self) -> go.Figure:
         distribution = self.mark_distribution.transpose(
@@ -202,6 +211,7 @@ def _pmf_figure(
             marker_color="#818cf8",
             texttemplate="%{y:.2%}",
             textposition="outside",
+            textangle=0,
             cliponaxis=False,
             hovertemplate=(
                 "Count: %{x}<br>"

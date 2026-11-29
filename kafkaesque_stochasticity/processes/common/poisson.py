@@ -7,8 +7,6 @@ import numpy as np
 import xarray as xr
 from scipy.stats import poisson
 
-from .marks import mark_distribution as mark_distribution
-
 
 def count_support(mean: float) -> np.ndarray:
     # Upper bound of the count distribution's numerical support.

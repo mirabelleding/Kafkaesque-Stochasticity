@@ -20,7 +20,7 @@ from .common.calendar import (
 
 class CalendarMMPPProcess(StochasticProcess):
     name = "calendar_mmpp"
-    regularization: ClassVar[float] = 1.0  # L2 regularization coefficient
+    regularization: ClassVar[float] = 1.0
     simulations: ClassVar[int] = 10_000
     random_seed: ClassVar[int] = 7
     mark_regularization: ClassVar[float] = 10.0
@@ -41,7 +41,6 @@ class CalendarMMPPProcess(StochasticProcess):
         totals = history.subject_counts.sum(axis=0)
         exposure = history.durations @ history.presence
         baseline = totals / exposure
-        active = totals > 0
 
         mark_counts = history.mark_counts.sum(axis=0) + 0.5
         reference = mark_counts / mark_counts.sum()
@@ -50,7 +49,7 @@ class CalendarMMPPProcess(StochasticProcess):
         tilt = tilt[:-1] - tilt[-1]
 
         bounds = [
-            *[(-30, 20)] * int(active.sum()),
+            *[(-30, 20)] * 	len(baseline),
             (0, np.log(1000)),
             *[(np.log(1 / 8760), np.log(1.0))] * 2,
             *[(-20, 20)] * (2 * (len(reference) - 1)),
@@ -61,7 +60,7 @@ class CalendarMMPPProcess(StochasticProcess):
             minimize(
                 self._objective,
                 np.r_[
-                    np.zeros(active.sum()),
+                    np.zeros_like(baseline),
                     np.log(contrast),
                     np.log([1 / low_duration, 1 / high_duration]),
                     logits - direction * tilt,
@@ -99,7 +98,7 @@ class CalendarMMPPProcess(StochasticProcess):
         self._generator = _markov.generator(self._transition_rates)
         self._stationary = _markov.stationary(self._transition_rates)
         self._state_marks = np.exp(log_marks)
-        self._contrast = float(np.exp(result.x[active.sum()]))
+        self._contrast = float(np.exp(result.x[len(baseline)]))
 
         # Expand hourly boundaries only once, after estimation, for state diagnostics.
         history = _markov.history_data(
@@ -136,16 +135,14 @@ class CalendarMMPPProcess(StochasticProcess):
         params: np.ndarray,
         baseline: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        active = baseline > 0
-        active_rates, transition_rates, log_marks = _markov.unpack_parameters(
-            params[:-31], baseline[active], len(self._scores),
+        rates, transition_rates, log_marks = _markov.unpack_parameters(
+            params[:-31], baseline, len(self._scores),
         )
 
-        rates = np.zeros((2, len(baseline)))
-        rates[:, active] = active_rates
-
         coefficients = params[-31:]
-        calendar = np.exp(coefficients[:7, None] + coefficients[None, 7:])
+        calendar = np.exp(
+            coefficients[:7, None] + coefficients[None, 7:]
+        )
 
         return rates, transition_rates, log_marks, calendar
 

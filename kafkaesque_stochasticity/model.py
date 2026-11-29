@@ -4,7 +4,7 @@ from datetime import datetime
 from inspect import isabstract
 from typing import Self
 
-from . import processes
+from . import processes  # noqa: F401
 from .core._types import RecordsInput
 from .core.inputs import Inputs
 from .core.outputs import Outputs
@@ -15,7 +15,7 @@ class KafkaesqueModel:
 
     def __init__(
         self,
-        records: RecordsInput,
+        occurrences: RecordsInput,
         presence: RecordsInput | None = None,
         *,
         process: str,
@@ -32,13 +32,14 @@ class KafkaesqueModel:
         if cls is None:
             raise ValueError(f"Unknown process: {process}")
 
-        self.inputs = Inputs(records, presence)
+        self.inputs = Inputs(occurrences, presence)
         self.process = cls(self.inputs)
 
     def fit(self) -> Self:
         self._fitted = False
         self.process.fit()
         self._fitted = True
+
         return self
 
     def predict(

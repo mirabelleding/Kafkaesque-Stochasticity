@@ -11,12 +11,7 @@ def mark_distribution(
     rates: np.ndarray,
     subjects: Sequence[str],
 ) -> xr.DataArray:
-    marks = marks.reindex(
-        subject=list(subjects),
-        fill_value=0,
-    )
-
-    subject_probabilities = marks.sum("ka_score")
+    marks = marks.sel(subject=list(subjects))
 
     weights = xr.DataArray(
         rates,
@@ -24,9 +19,7 @@ def mark_distribution(
         coords={"subject": list(subjects)},
     )
 
-    conditional_marks = marks / subject_probabilities.where(
-        subject_probabilities > 0,
-        other=1,
+    return (
+        marks / marks.sum("ka_score")
+        * (weights / weights.sum())
     )
-
-    return conditional_marks * (weights / weights.sum())
