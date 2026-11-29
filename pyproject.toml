@@ -9,6 +9,9 @@ description = "A stochastic framework for modelling and forecasting Kafkaesque o
 readme = "README.md"
 requires-python = ">=3.11"
 
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+
 authors = [
     { name = "MI77-LAB" }
 ]

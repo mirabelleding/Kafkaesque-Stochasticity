@@ -585,3 +585,17 @@ The stochastic process models may be evaluated and compared using the following 
 Log-likelihood and AIC assess historical model fit, while forecast log loss evaluates out-of-sample predictive performance.
 
 For additional evaluation methods, see [Methodology](docs/methodology.md#model-comparison-and-validation).
+
+
+## Documentation
+
+[**Model Implementation**](docs/implementation.md) — Mathematical
+  specifications, parameter estimation, numerical optimization,
+  and probabilistic forecasting.
+
+[**Statistical Analysis Methodology**](docs/methodology.md) —
+  Statistical inference, model diagnostics, comparison, and
+  out-of-sample validation.
+
+## License
+BSD 3-Clause License © MI77-LAB
