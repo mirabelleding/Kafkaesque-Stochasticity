@@ -3,8 +3,8 @@ import logging
 import polars as pl
 from supabase import Client
 
-from ..kafkaesque_stochasticity.core._types import RecordsInput
-from ..kafkaesque_stochasticity.core.inputs import to_polars
+from ...kafkaesque_stochasticity.core._types import RecordsInput
+from ...kafkaesque_stochasticity.core.inputs import to_polars
 
 logger = logging.getLogger(__name__)
 

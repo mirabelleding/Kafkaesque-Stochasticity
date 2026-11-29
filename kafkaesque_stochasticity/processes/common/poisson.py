@@ -7,6 +7,8 @@ import numpy as np
 import xarray as xr
 from scipy.stats import poisson
 
+from .marks import mark_distribution as mark_distribution
+
 
 def count_support(mean: float) -> np.ndarray:
     # Upper bound of the count distribution's numerical support.
@@ -37,10 +39,7 @@ def hourly_pmf(
     return xr.DataArray(
         poisson.pmf(counts, means[:, None]),
         dims=("hour", "count"),
-        coords={
-            "hour": list(hours),
-            "count": counts,
-        },
+        coords={"hour": list(hours), "count": counts},
     )
 
 
@@ -55,29 +54,3 @@ def waiting_time_cdf(
         dims=("time",),
         coords={"time": list(times)},
     )
-
-
-def mark_distribution(
-    marks: xr.DataArray,
-    rates: np.ndarray,
-    subjects: Sequence[str],
-) -> xr.DataArray:
-    marks = marks.reindex(
-        subject=list(subjects),
-        fill_value=0,
-    )
-
-    subject_probabilities = marks.sum("ka_score")
-
-    rates = xr.DataArray(
-        rates,
-        dims=("subject",),
-        coords={"subject": list(subjects)},
-    )
-
-    conditional_marks = marks / subject_probabilities.where(
-        subject_probabilities > 0,
-        other=1,
-    )
-
-    return conditional_marks * (rates / rates.sum())

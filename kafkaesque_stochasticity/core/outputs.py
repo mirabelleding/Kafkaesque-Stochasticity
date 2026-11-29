@@ -171,6 +171,7 @@ class Outputs:
             x="time",
             y="rate",
             color="subject",
+            color_discrete_sequence=px.colors.qualitative.Dark24,
             labels={
                 "time": "Time",
                 "rate": "Intensity (occurrences/hour)",

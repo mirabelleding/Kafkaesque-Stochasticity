@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 import numpy as np
-import polars as pl
+
+if TYPE_CHECKING:
+    import polars as pl
 
 
 def hourly_intervals(
@@ -35,6 +38,16 @@ def interval_durations(
         (b - a).total_seconds() / 3600
         for a, b in intervals
     ])
+
+
+def elapsed_hours(
+    times: Sequence[datetime],
+    origin: datetime,
+) -> np.ndarray:
+    return np.array([
+        (t - origin).total_seconds() / 3600
+        for t in times
+    ], dtype=float)
 
 
 def calendar_exposure(
