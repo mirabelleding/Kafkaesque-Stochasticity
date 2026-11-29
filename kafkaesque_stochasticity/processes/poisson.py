@@ -9,6 +9,7 @@ import xarray as xr
 from .base import StochasticProcess
 from .common import poisson as _poisson
 from .common.calendar import hourly_intervals, interval_durations
+from .common.marks import mark_distribution
 
 
 class PoissonProcess(StochasticProcess):
@@ -30,6 +31,17 @@ class PoissonProcess(StochasticProcess):
         }  # instantaneous rate; i.e. occurrences/h
 
         self._marks = self._empirical_mark_distribution()
+
+        self._temporal_log_likelihood = float(sum(
+            counts[subject] * np.log(rate)
+            - rate * exposure[subject]
+            for subject, rate in self._rates.items()
+        ))
+
+        self._joint_log_likelihood = (
+            self._temporal_log_likelihood
+            + self._mark_log_likelihood()
+        )
 
         return self
 
@@ -80,7 +92,7 @@ class PoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        return _poisson.mark_distribution(
+        return mark_distribution(
             self._marks,
             np.array(list(self._rates.values())),
             list(self._rates),

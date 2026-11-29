@@ -88,12 +88,19 @@ class MMPPProcess(StochasticProcess):
         self._state_marks = np.exp(log_marks)
         self._contrast = float(np.exp(result.x[len(baseline)]))
 
-        self._log_likelihood, states = _mmpp.filter_history(
+        self._joint_log_likelihood, states = _mmpp.filter_history(
             history,
             self._rates,
             self._transition_rates,
             log_marks,
             return_states=True,
+        )
+
+        self._temporal_log_likelihood, _ = _mmpp.filter_history(
+            history,
+            self._rates,
+            self._transition_rates,
+            np.zeros_like(log_marks),
         )
 
         self._filtered_states = xr.DataArray(

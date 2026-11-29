@@ -7,6 +7,7 @@ from typing import ClassVar, Self
 import numpy as np
 import polars as pl
 import xarray as xr
+from scipy.special import xlogy
 
 from kafkaesque_stochasticity.core.inputs import Inputs
 from kafkaesque_stochasticity.core.outputs import Outputs
@@ -123,4 +124,13 @@ class StochasticProcess(ABC):
                 "subject": subjects,
                 "ka_score": scores,
             },
+        )
+
+    def _mark_log_likelihood(self) -> float:
+        marks = self._marks.values
+        probabilities = marks / marks.sum(axis=1, keepdims=True)
+
+        return float(
+            self._inputs.occurrences.height
+            * xlogy(marks, probabilities).sum()
         )

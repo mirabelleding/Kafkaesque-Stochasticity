@@ -16,6 +16,7 @@ from .common.calendar import (
     hourly_intervals,
     interval_durations,
 )
+from .common.marks import mark_distribution
 
 
 class CalendarPoissonProcess(StochasticProcess):
@@ -70,6 +71,20 @@ class CalendarPoissonProcess(StochasticProcess):
         self._rates = totals / exposure_totals
 
         self._marks = self._empirical_mark_distribution()
+
+        intensities = self._rates[:, None, None] * self._calendar
+
+        self._temporal_log_likelihood = float(
+            (
+                counts * np.log(intensities)
+                - exposure * intensities
+            ).sum()
+        )
+
+        self._joint_log_likelihood = (
+            self._temporal_log_likelihood
+            + self._mark_log_likelihood()
+        )
 
         return self
 
@@ -196,7 +211,7 @@ class CalendarPoissonProcess(StochasticProcess):
         start: datetime,
         end: datetime,
     ) -> xr.DataArray:
-        return _poisson.mark_distribution(
+        return mark_distribution(
             self._marks,
             self._rates,
             self._subjects,

@@ -81,6 +81,14 @@ class HawkesProcess(StochasticProcess):
         )
 
         self._marks = self._empirical_mark_distribution()
+
+        self._temporal_log_likelihood = float(-result.fun)
+
+        self._joint_log_likelihood = (
+            self._temporal_log_likelihood
+            + self._mark_log_likelihood()
+        )
+
         self._forecast_cache = None
 
         return self

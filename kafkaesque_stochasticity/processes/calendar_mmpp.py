@@ -110,7 +110,7 @@ class CalendarMMPPProcess(StochasticProcess):
         self._interval_days = np.r_[self._event_days[0], self._event_days[:-1]]
         self._interval_hours = np.r_[self._event_hours[0], self._event_hours[:-1]]
 
-        self._log_likelihood, states = _markov.filter_history(
+        self._joint_log_likelihood, states = _markov.filter_history(
             history,
             self._rates,
             self._transition_rates,
@@ -118,6 +118,16 @@ class CalendarMMPPProcess(StochasticProcess):
             return_states=True,
             interval_factors=self._calendar[self._interval_days, self._interval_hours],
             event_factors=self._calendar[self._event_days, self._event_hours],
+        )
+
+        self._temporal_log_likelihood, _ = (
+            _markov.filter_calendar_history(
+                plan,
+                self._rates,
+                self._transition_rates,
+                np.zeros_like(log_marks),
+                self._calendar,
+            )
         )
 
         self._filtered_states = xr.DataArray(

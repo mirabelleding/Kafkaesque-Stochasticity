@@ -8,6 +8,7 @@ from . import processes  # noqa: F401
 from .core._types import RecordsInput
 from .core.inputs import Inputs
 from .core.outputs import Outputs
+from .core.summary import Summary, build_summary
 from .processes.base import StochasticProcess
 
 
@@ -34,6 +35,7 @@ class KafkaesqueModel:
 
         self.inputs = Inputs(occurrences, presence)
         self.process = cls(self.inputs)
+        self._fitted = False
 
     def fit(self) -> Self:
         self._fitted = False
@@ -67,3 +69,9 @@ class KafkaesqueModel:
             raise ValueError("Forecast start must precede end.")
 
         return self.process.predict(start, end)
+
+    def summary(self) -> Summary:
+        if not self._fitted:
+            raise RuntimeError("Model has not been fitted.")
+
+        return build_summary(self.process)

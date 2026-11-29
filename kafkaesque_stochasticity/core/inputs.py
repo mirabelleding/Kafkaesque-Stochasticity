@@ -113,7 +113,9 @@ def _datetime_column(data: pl.DataFrame, column: str) -> pl.DataFrame:
 
 def _impute_end_timestamp(data: pl.DataFrame) -> pl.DataFrame:
     return data.with_columns(
-        pl.col("end").fill_null(datetime.now())
+        pl.col("end").fill_null(
+            datetime.now().replace(microsecond=0)
+        )
     )
 
 
