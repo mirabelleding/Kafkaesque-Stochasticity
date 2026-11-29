@@ -110,8 +110,8 @@ forecasts.intensity
 | `pmf` | `count` | Probability mass function of occurrence counts over the entire forecast horizon. |
 | `hourly_pmf` | `hour × count` | Probability mass function of occurrence counts within each forecast hour. |
 |`cumulative_probability`|`time`|Cumulative density function of the next occurrence time.|
-| `mark_distribution` | `occurrence × subject × ka_score` | Joint subject and Kafkaesque Absurdity Score probability distribution for each occurrence position within the forecast period. |
-| `intensity` | `time` | Historical fitted intensity and forecasted expected instaneous rates.|
+| `mark_distribution` | `subject × ka_score` | Joint subject and Kafkaesque Absurdity Score probability distribution for the next occurrence. |
+| `intensity` | `time` | Forecasted expected instaneous rates.|
 
 
 ## Stochastic Process Models
@@ -174,16 +174,33 @@ For an interval of duration $h$:
 N(t+h)-N(t)\sim\mathrm{Poisson}(\lambda_0h)
 ```
 
-With `process="calendar_poisson"`, the process becomes a nonhomogeneous Poisson process (NHPP). Its deterministic intensity incorporates day_of_week and hour effects:
+With `process="calendar_poisson"`, the process becomes a nonhomogeneous Poisson process (NHPP). Subject-specific calendar-dependent intensity is expressed as:
 
 ```math
-\lambda(t)=
+\lambda_s(t)=
 \exp\left(
-\beta_0+
-\beta_{\mathrm{day\_of\_week}(t)}+
-\beta_{\mathrm{hour}(t)}
+\beta_{0,s}
++\beta_{\mathrm{day\_of\_week}(t)}
++\beta_{\mathrm{hour}(t)}
 \right)
 ```
+
+Equivalently:
+
+```math
+\lambda_s(t)=
+\mu_s
+\exp\left(
+\beta_{\mathrm{day\_of\_week}(t)}
++\beta_{\mathrm{hour}(t)}
+\right)
+```
+
+Where $\mu_s=e^{\beta_{0,s}}$ represents the subject-specific
+baseline intensity.
+
+The model estimates subject-specific baseline intensities with
+shared calendar coefficients across subjects.
 
 Calendar dependence allows occurrence rates to differ across days of week and hours. Increments remain independent but are generally nonstationary.
 

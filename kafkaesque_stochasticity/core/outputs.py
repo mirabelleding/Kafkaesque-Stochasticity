@@ -178,7 +178,10 @@ class Outputs:
             },
         )
 
-        fig.update_traces(line_width=3)
+        fig.update_traces(
+            line_shape="hv",
+            line_width=3,
+        )
 
         return fig.update_layout(
             title="Forecasted Kafkaesque Occurrence Intensity",
