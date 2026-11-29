@@ -32,15 +32,11 @@ class CalendarMMPPProcess(StochasticProcess):
         self._scores = [*map(str, range(1, 11)), "inf"]
 
         history = _markov.history_data(
-            self._inputs, self._subjects, self._scores, calendar=True,
+            self._inputs, self._subjects, self._scores,
         )
         self._observation_end = history.times[-1]
 
-        # Survival uses the calendar at the left endpoint; events use their own timestamp.
-        self._event_days = np.array([t.weekday() for t in history.times])
-        self._event_hours = np.array([t.hour for t in history.times])
-        self._interval_days = np.r_[self._event_days[0], self._event_days[:-1]]
-        self._interval_hours = np.r_[self._event_hours[0], self._event_hours[:-1]]
+        plan = _markov.calendar_history(history)
 
         totals = history.subject_counts.sum(axis=0)
         exposure = history.durations @ history.presence
@@ -72,7 +68,7 @@ class CalendarMMPPProcess(StochasticProcess):
                     logits + direction * tilt,
                     np.zeros(31),  # 7 weekday coefficients + 24 hourly coefficients
                 ],
-                args=(history, baseline, reference),
+                args=(plan, baseline, reference),
                 method="L-BFGS-B",
                 bounds=bounds,
                 options={"maxiter": 500, "ftol": 1e-9},
@@ -104,6 +100,16 @@ class CalendarMMPPProcess(StochasticProcess):
         self._stationary = _markov.stationary(self._transition_rates)
         self._state_marks = np.exp(log_marks)
         self._contrast = float(np.exp(result.x[active.sum()]))
+
+        # Expand hourly boundaries only once, after estimation, for state diagnostics.
+        history = _markov.history_data(
+            self._inputs, self._subjects, self._scores, calendar=True,
+        )
+        # Survival uses the calendar at the left endpoint; events use their own timestamp.
+        self._event_days = np.array([t.weekday() for t in history.times])
+        self._event_hours = np.array([t.hour for t in history.times])
+        self._interval_days = np.r_[self._event_days[0], self._event_days[:-1]]
+        self._interval_hours = np.r_[self._event_hours[0], self._event_hours[:-1]]
 
         self._log_likelihood, states = _markov.filter_history(
             history,
@@ -146,16 +152,14 @@ class CalendarMMPPProcess(StochasticProcess):
     def _objective(
         self,
         params: np.ndarray,
-        history: _markov.History,
+        plan: _markov.CalendarHistory,
         baseline: np.ndarray,
         reference: np.ndarray,
     ) -> float:
         rates, transition_rates, log_marks, calendar = self._parameters(params, baseline)
 
-        likelihood, _ = _markov.filter_history(
-            history, rates, transition_rates, log_marks,
-            interval_factors=calendar[self._interval_days, self._interval_hours],
-            event_factors=calendar[self._event_days, self._event_hours],
+        likelihood, _ = _markov.filter_calendar_history(
+            plan, rates, transition_rates, log_marks, calendar,
         )
 
         return float(
