@@ -56,6 +56,12 @@ class KafkaesqueModel:
             for value in (start, end)
         )
 
+        if start < self.inputs.presence["end"].max():
+            raise ValueError(
+                "Forecast start cannot precede "
+                "the end of the observation period."
+            )
+
         if start >= end:
             raise ValueError("Forecast start must precede end.")
 

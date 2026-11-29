@@ -1,261 +1,241 @@
 # Statistical Analysis Methodology
 
-The analysis examines calendar dependence, event history, and `ka_score` through parameter estimation, statistical inference, and out-of-sample validation.
+Statistical evaluation, inference and interpretation of Kafkaesque occurrences. For mathematical specifications, estimation and forecasting computations, see [Model Implementation](implementation.md).
 
-## Parameter Estimation
+## Analytical Objectives
 
-Model parameters are estimated from historical occurrence timestamps, subjects, and marks.
-
-| `process` | Temporal parameters | `ka_score` parameters | Estimation method |
-|---|---|---|---|
-| `"poisson"` | Constant intensity $\lambda_0$ | Score distribution, potentially by subject | Exposure-based estimation |
-| `"calendar_poisson"` | Day-of-week and hourly coefficients $\beta$ | Conditional score distribution | Poisson regression or point-process likelihood |
-| `"hawkes"` | Baseline $\mu$, excitation $\alpha$, decay $\beta$ | Score distribution and mark-dependent excitation $\alpha(m)$ | Marked point-process likelihood |
-| `"calendar_hawkes"` | Calendar baseline, excitation, and decay | Score distribution and mark-dependent excitation $\alpha(m)$ | Marked point-process likelihood with calendar baseline |
-| `"mmpp"` | State intensities $\lambda_k$, transition rates $q_{ij}$ | State-conditional score distributions $f_k(m)$ | Latent-state likelihood and filtering |
-
-For a homogeneous Poisson process with $n$ occurrences over observed exposure $T$:
-
-```math
-\hat{\lambda}_0=\frac{n}{T}
-```
-
-Exposure accounts for observation periods and applicable subject-presence constraints.
-
-For a marked point process, the conditional log-likelihood incorporates event timing and marks:
-
-```math
-\ell
-=
-\sum_i\log\lambda(t_i\mid\mathcal H_{t_i})
--
-\int_0^T\lambda(t\mid\mathcal H_t)\,dt
-+
-\sum_i\log f(m_i\mid t_i,\mathcal H_{t_i})
-```
-
-Subject-specific and latent-state models require their corresponding likelihood formulations. The ordinal nature of `ka_score` must be respected.
-
-## Calendar Dependence
-
-Calendar-dependent models incorporate systematic temporal variation
-in occurrence intensity through day-of-week and hourly effects.
-
-Subject-specific intensities are expressed as:
-
-```math
-\lambda_s(t)=
-\exp\left(
-\beta_{0,s}
-+\beta_{\mathrm{day\_of\_week}(t)}
-+\beta_{\mathrm{hour}(t)}
-\right)
-```
-
-The initial specification assumes:
-
-- Subject-specific baseline intensities.
-- Shared calendar effects across subjects.
-- Additive calendar effects on the log-intensity scale.
-- No interaction between day-of-week and hourly effects.
-
-Calendar dependence is investigated by comparing `"poisson"` with
-`"calendar_poisson"`, and `"hawkes"` with `"calendar_hawkes"`.
-
-Parameter estimation accounts for unequal observation exposure across
-subjects and calendar periods, distinguishing periods without occurrences
-from periods without observation.
-
-Calendar effects on **occurrence intensity** and **`ka_score` distributions**
-are investigated separately; selecting a calendar-dependent process
-does not establish either relationship.
-
-## Regularization
-
-Calendar-dependent intensity is specified through a log-linear model
-with subject-specific baseline intensities and shared calendar effects:
-
-```math
-\lambda_s(t)=
-\exp\left(
-\beta_{0,s}
-+\beta_{\mathrm{day\_of\_week}(t)}
-+\beta_{\mathrm{hour}(t)}
-\right)
-```
-
-### Calendar Coefficient Regularization
-
-Sparse observations may lead to unstable maximum likelihood estimates,
-particularly when certain calendar periods contain few or no occurrences
-despite positive observation exposure.
-
-To mitigate overfitting and improve numerical stability, L2 regularization
-is applied to the calendar coefficients.
-
-The penalized negative profile log-likelihood is:
-
-```math
-\mathcal{L}(\boldsymbol{\beta})
-=
--\ell_{\mathrm{profile}}(\boldsymbol{\beta})
-+
-\frac{\alpha}{2}
-\left(
-\sum_{d=0}^{6}\beta_d^2
-+
-\sum_{h=0}^{23}\beta_h^2
-\right)
-```
-
-Where:
-
-- $\boldsymbol{\beta}$: Vector of 31 calendar coefficients.
-- $\ell_{\mathrm{profile}}$: Profile log-likelihood obtained by
-  analytically estimating subject-specific baseline intensities
-  conditional on the calendar coefficients.
-- $\alpha$: Non-negative regularization hyperparameter controlling
-  the strength of the penalty.
-
-Subject-specific baseline intensities are not penalized.
-
-L2 regularization shrinks calendar coefficients towards zero, corresponding
-to multiplicative intensity adjustments approaching one:
-
-```math
-\beta_j\to0
-\implies
-e^{\beta_j}\to1
-```
-
-This discourages extreme calendar effects unsupported by sufficient
-historical observations.
-
-| Regularization strength | Interpretation |
+| Objective | Analytical question |
 |---|---|
-| $\alpha=0$ | Unregularized maximum likelihood estimation |
-| Small $\alpha$ | Weak shrinkage of calendar coefficients |
-| Large $\alpha$ | Strong shrinkage of calendar coefficients |
-| $\alpha\to\infty$ | Convergence towards homogeneous Poisson intensity |
+| Baseline intensity | How does occurrence frequency differ across subjects after accounting for observation exposure? |
+| Calendar dependence | Do weekday and hourly effects explain systematic variation in occurrence intensity? |
+| Self-excitation | Does occurrence history provide predictive information beyond baseline and calendar effects? |
+| Latent intensity regimes | Can persistent latent states explain temporal clustering? |
+| Severity dependence | Does `ka_score` provide information about latent intensity regimes or subsequent occurrences? |
+| Probabilistic forecasting | How accurately are occurrence counts, waiting times, subjects, and severity predicted? |
 
-### Hyperparameter Selection
+## Observation and Exposure Analysis
 
-The regularization coefficient is a hyperparameter rather than a
-parameter estimated directly through maximum likelihood.
+| Quantity | Purpose |
+|---|---|
+| Occurrence count | Establish the amount of observed event information |
+| Observation period | Establish the chronological scope of analysis |
+| Subject-specific exposure | Distinguish non-presence from occurrence-free exposure |
+| Exposure-adjusted occurrence frequency | Compare subjects with unequal exposure |
+| Weekday and hourly frequencies | Investigate temporal patterns relative to calendar-specific exposure |
+| Interarrival durations | Examine temporal clustering and waiting-time behaviour |
+| Timestamp multiplicities | Assess the prevalence of grouped or tied occurrences |
+| Subject and severity frequencies | Assess sample sparsity and mark-distribution support |
 
-The initial implementation uses $\alpha=1.0$ as a provisional default.
-
-The appropriate regularization strength is determined through chronological
-cross-validation, evaluating predictive performance on observations not
-used during parameter estimation.
-
-Candidate regularization strengths may include:
+Exposure-adjusted empirical intensity for subject $s$ is
 
 ```math
-\alpha\in\{0.01,0.1,1,10,100\}
+\widehat r_s=\frac{n_s}{T_s}.
 ```
 
-Model evaluation is based on out-of-sample predictive metrics rather
-than the penalized training objective alone.
+Calendar frequencies are likewise adjusted for exposure. Tied timestamps are retained without artificial ordering; inference accounts for the limitations of the continuous-time likelihood approximation. Environment-specific analyses use corresponding occurrence and presence records rather than pooled observations.
 
-Regularization introduces a bias–variance trade-off: stronger shrinkage
-reduces estimation variance but may suppress genuine calendar effects.
+## Model Summary
 
-## Mark Dependence and Severity
+`KafkaesqueModel.summary()` displays descriptive DataFrames for an individual fitted model.
 
-The `ka_score` is treated as an ordinal discrete random mark associated with each occurrence.
-
-Mark modelling distinguishes between two statistical objectives:
-
-- **Mark prediction:** Estimating the conditional distribution of future `ka_score` values.
-- **Mark-dependent intensity:** Investigating whether historical `ka_score` values influence subsequent occurrence intensity.
-
-### Conditional Mark Distribution
-
-The conditional mark distribution depends on the model specification:
-
-| Process | Mark distribution |
+| Summary table | Statistical content |
 |---|---|
-| `"poisson"` | Subject-specific empirical distribution |
-| `"calendar_poisson"` | Subject-specific empirical distribution |
-| `"hawkes"` | Potentially history-dependent distribution |
-| `"calendar_hawkes"` | Potentially calendar- and history-dependent distribution |
-| `"mmpp"` | Latent-state-dependent distribution |
+| Model statistics | Process, observation period, occurrence count, subject count, exposure, parameter dimensionality, unpenalized likelihood and applicable information criteria |
+| Subject parameters | Baseline intensities and applicable state-dependent or derived intensities |
+| Calendar parameters | Weekday and hourly coefficients and intensity multipliers |
+| Excitation parameters | Excitation amplitude, decay rate, branching ratio, excitation half-life and expected cluster size |
+| Latent-state parameters | State intensity contrast, transition rates, stationary state probabilities and expected holding times |
+| Mark parameters | Subject-specific or state-dependent severity probabilities |
+| Optimization diagnostics | Objective value, iteration count, function and gradient evaluations, convergence status and termination message |
 
-Under independent marking, the severity of an occurrence does not influence subsequent occurrence intensity.
+Only applicable tables are displayed. Estimated parameters, derived quantities, optimization dimensions, independent parameter counts, penalized objectives and unpenalized likelihoods are distinguished.
 
-### Mark-Dependent Excitation
+## Statistical Inference
 
-In marked Hawkes processes, the excitation amplitude may depend on the observed mark:
+Statistical significance, effect magnitude and predictive usefulness are assessed separately.
+
+### Parameter Interpretation
+
+| Parameter group | Interpretation |
+|---|---|
+| Baseline intensities | Differences in occurrence frequency across subjects |
+| Calendar coefficients | Relative changes in baseline intensity associated with weekdays and hours |
+| Excitation parameters | Magnitude, persistence and cumulative influence of preceding occurrences |
+| Latent-state parameters | Contrast and persistence of latent intensity regimes |
+| Mark distributions | Differences in conditional severity probabilities across subjects or latent states |
+
+Uncertainty is assessed using justified covariance estimates, profile likelihood or simulation-based bootstrap intervals. Sparse observations, boundary estimates, non-identifiability and regularization may invalidate standard asymptotic intervals. Bootstrap procedures preserve exposure, the observation scheme and temporal dependence.
+
+### Hypothesis Testing
+
+For nested models satisfying the required regularity conditions:
 
 ```math
-\lambda(t\mid\mathcal H_t)
-=
-\mu(t)
-+
-\sum_{t_i\lt t}
-\alpha(m_i)e^{-\beta(t-t_i)}
+\mathrm{LR}=2\left(\ell_1-\ell_0\right).
 ```
 
-The relationship between `ka_score` and subsequent excitation is estimated from historical observations rather than imposed a priori.
+Under the null, $\mathrm{LR}$ is asymptotically chi-squared with degrees of freedom equal to the difference in independent parameter counts.
 
-### State-Dependent Severity
+This approximation may fail under zero Hawkes excitation (boundary and unidentified decay), indistinguishable MMPP states (unidentified transitions), or regularization. Use justified nonstandard tests or parametric bootstrap procedures; compare non-nested models primarily through predictive evaluation.
 
-In Markov-modulated Poisson processes, mark distributions may depend on the underlying latent state:
+## Goodness of Fit and Model Selection
+
+### Log-Likelihood
+
+Higher historical log-likelihood indicates better fit under equivalent observations and likelihood conventions. Restore any omitted parameter-independent terms where required.
+
+Temporal likelihood covers occurrence times and subjects; joint marked likelihood additionally includes severity. Compare like with like. For MMPP, marginalize marks throughout the temporal filtering recursion rather than removing mark terms after conditioning on them.
+
+The penalized training objective
 
 ```math
-P(M_i=m\mid Z(t_i)=k)=f_k(m)
+\mathcal J(\theta)=-\ell(\theta)+\mathcal R(\theta)
 ```
 
-Observed marks may provide additional information for latent-state inference and future severity prediction.
+differs from the unpenalized likelihood; `-result.fun` is not generally comparable across models.
 
-The ordinal nature of `ka_score` must be respected. Relationships between severity, calendar effects, excitation, and latent states are estimated rather than imposed.
+### Information Criteria
 
-Statistical association does not establish causation.
+The conventional Akaike and Bayesian information criteria are
 
-## Model Comparison and Validation
+```math
+\mathrm{AIC}=2k-2\ell(\widehat\theta),
+\qquad
+\mathrm{BIC}=k\log n-2\ell(\widehat\theta).
+```
 
-Models are evaluated using chronological training and validation periods
-to prevent future-information leakage.
+Here, $k$ denotes independently estimated parameters and $n$ the justified BIC sample-size convention. Lower comparable values are preferred.
 
-### Statistical Inference
+Use consistent likelihoods, fitting procedures and parameter counts: joint marked criteria include mark parameters, while temporal likelihood evaluated at jointly fitted MMPP parameters need not be maximized. Raw optimization dimensions may overstate independent parameter counts because of calendar redundancies and probability constraints.
 
-| Method | Objective |
+AIC and BIC at penalized estimates are nominal diagnostics; boundary estimates and latent-state degeneracy further limit their interpretation. BIC requires a point-process-specific sample-size convention, not automatically the number of records.
+
+### Residual Diagnostics
+
+For a correctly specified simple point process, time-rescaling gives
+
+```math
+z_i=\int_{t_{i-1}}^{t_i}\lambda^*(u\mid\mathcal H_u)\,du,
+\qquad
+u_i=1-e^{-z_i}.
+```
+
+Under the theorem's assumptions, $z_i$ are independent unit-exponential variables and $u_i$ are independent uniform variables on $[0,1]$. Assess both distributional fit and residual dependence.
+
+Use presence-adjusted, history-conditioned intensity (predictive filtering for MMPP, not retrospective state estimates). Tied timestamps require grouped-observation diagnostics or another justified adjustment.
+
+## Out-of-Sample Validation
+
+### Chronological Partitioning
+
+Use expanding or rolling chronological windows with common forecast origins and horizons, retaining occurrence-free periods. At each origin, fit parameters, mark references and latent-state initialization using training information only; truncate presence intervals and fix ongoing endpoints at the training cutoff.
+
+Forecast evaluation requires exposure compatible with continuous future availability, or an explicit qualification of the mismatch. Conditioning on future presence schedules requires separate model support.
+
+### Predictive Log-Likelihood
+
+Evaluate the conditional likelihood of unseen histories using only information available before each event. Sequential forecasts may update latent-state probabilities with newly observed validation events and marks; fixed-origin multi-step forecasts must not. Specify the evaluation information set.
+
+### Occurrence Probability
+
+For an evaluation interval $j$, define $y_j=\mathbf1_{\{N_j>0\}}$ and let $p_j$ denote the forecast probability of at least one occurrence.
+
+Binary log loss is
+
+```math
+\mathrm{LogLoss}=-\frac1J\sum_{j=1}^{J}
+\left[y_j\log p_j+(1-y_j)\log(1-p_j)\right].
+```
+
+The Brier score is
+
+```math
+\mathrm{BS}=\frac1J\sum_{j=1}^{J}(p_j-y_j)^2.
+```
+
+Lower scores are preferred. Assess calibration through predicted versus empirical occurrence frequencies, with reliability diagrams and uncertainty intervals where data permit.
+
+### Count Forecasts
+
+Given a predicted count distribution $p_j(n)$ and an observed count $n_j$, the count log score is
+
+```math
+-\frac1J\sum_{j=1}^{J}\log p_j(n_j).
+```
+
+Point errors use the expected count $\widehat n_j=\sum_n np_j(n)$:
+
+```math
+\mathrm{MAE}=\frac1J\sum_j|n_j-\widehat n_j|,
+\qquad
+\mathrm{RMSE}=\sqrt{\frac1J\sum_j(n_j-\widehat n_j)^2}.
+```
+
+Log scores assess the full count distribution; MAE and RMSE assess point predictions. Document and consistently apply scoring conventions for truncated support and zero Monte Carlo probabilities (including any smoothing or clipping).
+
+### Subject and Severity Forecasts
+
+For intervals containing at least one occurrence, the predicted joint distribution of the next occurrence's subject and mark can be assessed against the first realized occurrence:
+
+```math
+\mathrm{MarkLogLoss}=-\frac1{J_+}\sum_{j:y_j=1}\log q_j(s_j,m_j).
+```
+
+Here, $q_j(s,m)$ is conditional on a nonempty interval, and $J_+$ counts such evaluated intervals. Empty intervals use occurrence or count scores; tied first timestamps require an explicit scoring convention.
+
+Subject and severity marginals may be scored separately. Ordinal scores respect category ordering without assuming equal severity distances or treating `inf` as numerical infinity.
+
+## Regularization and Hyperparameter Selection
+
+Calendar coefficients use L2 regularization; MMPP state-dependent mark distributions are regularized towards a smoothed empirical reference.
+
+Select regularization strengths through chronological cross-validation, balancing predictive performance and parameter stability. Candidate values include $\{0.01,0.1,1,10,100\}$ and unregularized fits where identifiable. Construct mark references from training data only and reserve the final test period for evaluation. Assess sensitivity to penalties, initializations and parameter bounds.
+
+## Computational Performance
+
+`evaluation.benchmark_models()` reports fitting and prediction runtimes and optimizer diagnostics.
+
+| Metric | Interpretation |
 |---|---|
-| Parameter estimates | Quantify the magnitude and direction of model effects |
-| Confidence intervals | Assess parameter estimation uncertainty |
-| Likelihood-ratio test | Compare nested models under appropriate statistical assumptions |
-| Hypothesis testing | Assess evidence supporting model-specific relationships |
+| `fit_s` | Parameter estimation runtime |
+| `predict_s` | Forecast computation runtime |
+| `iterations` | Optimizer iteration count |
+| `objective_evaluations` | Number of objective function evaluations |
+| `gradient_evaluations` | Number of gradient evaluations |
+| `converged` | Reported optimization success |
+| `message` | Optimizer termination explanation |
 
-### Goodness of Fit and Model Selection
+Construction and plotting are excluded. Multi-start runtime covers all starts; optimizer diagnostics describe the selected run. Convergence does not establish global optimality or identifiability.
 
-| Method | Objective |
+Use repeated timings with fixed observations, cutoffs, forecast horizons, simulation settings and comparable environments. Verify numerical optimizations against likelihoods, fitted parameters and forecasts.
+
+### Monte Carlo Precision
+
+For an empirical probability estimate from $M$ independent simulated trajectories, the approximate Monte Carlo standard error is
+
+```math
+\operatorname{SE}(\widehat p)=\sqrt{\frac{p(1-p)}{M}}.
+```
+
+This quantifies simulation uncertainty, not parameter uncertainty. Rare-event estimation may require larger samples. PMF–CDF consistency is assessed using simulation-aware tolerances, alongside normalization, limiting cases and repeated-seed checks.
+
+## Comparative Analysis of Stochastic Mechanisms
+
+| Comparison | Mechanism investigated |
 |---|---|
-| Log-likelihood | Measure the agreement between the fitted model and observed occurrences |
-| AIC | Compare model fit while penalizing model complexity |
-| BIC | Compare model fit with a sample-size-dependent complexity penalty |
-| Residual diagnostics | Identify systematic deviations from model assumptions |
-| Time-rescaling diagnostics | Assess the adequacy of fitted conditional intensities |
+| `poisson` vs. `calendar_poisson` | Calendar dependence |
+| `hawkes` vs. `calendar_hawkes` | Calendar dependence conditional on self-excitation |
+| `mmpp` vs. `calendar_mmpp` | Calendar dependence conditional on latent regimes |
+| `poisson` vs. `hawkes` | Self-excitation |
+| `calendar_poisson` vs. `calendar_hawkes` | Self-excitation beyond calendar effects |
+| `poisson` vs. `mmpp` | Persistent latent intensity regimes |
+| `calendar_poisson` vs. `calendar_mmpp` | Latent regimes beyond calendar effects |
+| `hawkes` vs. `mmpp` | Event-history dependence versus latent-regime dependence |
+| `calendar_hawkes` vs. `calendar_mmpp` | Event-history dependence versus latent-regime dependence after calendar adjustment |
 
-Likelihood-based comparisons must account for differences in model
-specification, parameter constraints, regularization, and effective
-model complexity.
-
-### Out-of-Sample Predictive Performance
-
-| Metric | Objective |
-|---|---|
-| Predictive log-likelihood | Evaluate probabilistic predictions on unseen observations |
-| Log loss | Evaluate predicted occurrence and mark probabilities |
-| Brier score | Evaluate binary occurrence probability accuracy |
-| Calibration | Assess agreement between predicted probabilities and observed frequencies |
-| Count prediction error | Evaluate predicted occurrence counts |
-| Mark-distribution log loss | Evaluate conditional `ka_score` predictions |
-
-Hyperparameters are selected through chronological cross-validation
-rather than in-sample goodness of fit alone.
-
-Statistical significance, goodness of fit, and predictive performance
-are evaluated separately. Sparse observations may limit reliable
-estimation of calendar effects, mark dependence, excitation mechanisms,
-and latent-state dynamics.
+Calendar effects, unequal exposure, self-excitation and latent
+regimes may produce similar observable patterns. Comparative
+analysis assesses their relative explanatory and predictive
+value without establishing causation. Additional model
+complexity is justified by statistical evidence and predictive
+performance.

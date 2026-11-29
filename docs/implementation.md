@@ -2,7 +2,7 @@
 
 ## 1. Observation Framework
 
-The models describe the timing, subject association, and severity of discrete occurrences. Time is measured in hours on a consistent timestamp basis. Six processes are implemented: homogeneous Poisson, Calendar Poisson, exponential Hawkes, Calendar Hawkes, the two-state marked Markov-modulated Poisson process (MMPP), and Calendar MMPP.
+The models describe the timing, subject association, and severity of discrete occurrences. Time is measured in hours on a consistent timestamp basis.
 
 | Notation | Meaning |
 |---|---|
@@ -56,16 +56,16 @@ Maximum likelihood estimation is equivalent to minimizing the negative log-likel
 
 ```math
 \widehat\theta_{\mathrm{MLE}}
-=\operatorname*{arg\,max}_{\theta\in\Theta} L(\theta;\mathcal D)
-=\operatorname*{arg\,max}_{\theta\in\Theta} \ell(\theta)
-=\operatorname*{arg\,min}_{\theta\in\Theta}[-\ell(\theta)].
+=\underset{\theta\in\Theta}{\mathrm{arg\,max}} L(\theta;\mathcal D)
+=\underset{\theta\in\Theta}{\mathrm{arg\,max}} \ell(\theta)
+=\underset{\theta\in\Theta}{\mathrm{arg\,min}}[-\ell(\theta)].
 ```
 
 Here, $\Theta$ denotes the feasible parameter space. With regularization, the estimation criterion becomes
 
 ```math
 \mathcal J(\theta)=-\ell(\theta)+\mathcal R(\theta),\qquad
-\widehat\theta=\operatorname*{arg\,min}_{\theta\in\Theta}\mathcal J(\theta).
+\widehat\theta=\underset{\theta\in\Theta}{\mathrm{arg\,min}}\mathcal J(\theta).
 ```
 
 The penalized estimate generally differs from the unpenalized maximum likelihood estimate. A penalty is not itself part of the observed-data log-likelihood. Parameter bounds restrict the feasible space rather than adding a penalty to the objective.
@@ -184,7 +184,7 @@ The independent subject processes superpose to a Poisson process with intensity 
 
 ```math
 \Lambda(a,t)=\sum_s\mu_s(t-a),\qquad
-N(t)-N(a)\sim\operatorname{Poisson}(\Lambda(a,t)).
+N(t)-N(a)\sim\mathrm{Poisson}(\Lambda(a,t)).
 ```
 
 The first-occurrence waiting time is exponential with rate $\lambda$ when $\lambda>0$. Increments are independent and stationary under uninterrupted availability.
@@ -267,7 +267,7 @@ The integrated count distribution is Poisson with mean $\Lambda(a,b)$. Increment
 
 ```math
 \lambda_s(t\mid\mathcal H_t)=\mu_s+\alpha R_s(t),\qquad
-R_s(t)=\sum_{i:s_i=s,\,t_i<t}e^{-\kappa(t-t_i)}.
+R_s(t)=\sum_{i:s_i=s,\,t_i\lt t}e^{-\kappa(t-t_i)}.
 ```
 
 The decay rate $\kappa$ is named `_beta` in the implementation. This notation distinguishes decay from the calendar coefficients.
@@ -442,7 +442,7 @@ A single mark distribution per state is estimated across subjects. The mark prob
 Partition the observed history at every presence boundary and every distinct occurrence timestamp, including the first and final observation boundaries. Let $v_j$ denote a boundary, $\Delta_j=v_j-v_{j-1}$, and $P_{s,j}$ be the presence indicator in the preceding interval. The aggregate intensity in state $k$ within the interval is
 
 ```math
-r_{j,k}=\sum_s P_{s,j}\mu_s c_k,\qquad D_j=\operatorname{diag}(r_{j,0},r_{j,1}).
+r_{j,k}=\sum_s P_{s,j}\mu_s c_k,\qquad D_j=\mathrm{diag}(r_{j,0},r_{j,1}).
 ```
 
 The matrix
@@ -456,7 +456,7 @@ propagates state probability jointly with the condition that no occurrence has b
 Let $n_{j,s}$ and $n_{j,m}$ be the counts by subject and mark at boundary $v_j$. The state-specific event factor is
 
 ```math
-w_{j,k}=\prod_s(\mu_sc_k)^{n_{j,s}}\prod_m f_k(m)^{n_{j,m}},\qquad W_j=\operatorname{diag}(w_{j,0},w_{j,1}).
+w_{j,k}=\prod_s(\mu_sc_k)^{n_{j,s}}\prod_m f_k(m)^{n_{j,m}},\qquad W_j=\mathrm{diag}(w_{j,0},w_{j,1}).
 ```
 
 Presence at occurrence times is guaranteed by input validation. When no events are recorded at a boundary, $W_j=I$. Tied timestamps retain every observed mark and subject, using a common latent state for the group and no artificial within-group transition or ordering. As with Hawkes, this is a grouped-timestamp approximation to the continuous-time marked point-process likelihood, not an exact batch-arrival likelihood.
@@ -563,23 +563,23 @@ where $p_k(a+u)$ denotes the probability of state $k$ (not the historical cutoff
 Write $r_k=\sum_s\mu_sc_k$ for aggregate state intensities during the forecast. Conditional on the state path,
 
 ```math
-N(b)-N(a)\mid Z\sim\operatorname{Poisson}\left(\int_a^b r_{Z(t)}\,dt\right).
+N(b)-N(a)\mid Z\sim\mathrm{Poisson}\left(\int_a^b r_{Z(t)}\,dt\right).
 ```
 
 Marginally, the count law is a mixed Poisson distribution. A matrix probability-generating function is available:
 
 ```math
 \mathbb E[z^{N(b)-N(a)}\mid\mathcal H_{t_0}]=p_a e^{[Q+(z-1)D](b-a)}\mathbf1,
-\qquad D=\operatorname{diag}(r_0,r_1).
+\qquad D=\mathrm{diag}(r_0,r_1).
 ```
 
 The initial implementation estimates the count PMFs by Monte Carlo rather than extracting coefficients of this generating function. For each independent simulation, draw the initial state from $p_a$, then alternate between states with exponential holding times. The state and remaining holding time are carried across hourly boundaries. Given the total high-state residence time $H_j$ in interval $j$ of duration $\Delta_j$, sample
 
 ```math
-K_j\mid H_j\sim\operatorname{Poisson}(r_0\Delta_j+(r_1-r_0)H_j).
+K_j\mid H_j\sim\mathrm{Poisson}(r_0\Delta_j+(r_1-r_0)H_j).
 ```
 
-Counts are conditionally independent between intervals given the simulated latent path. They are generally dependent marginally. The total and hourly PMFs use the same 10,000 default paths, with seed 7 and the shared simulation-based probability support. The mean count satisfies $\mathbb E[K]=\mathbb E[\Lambda]$, and its variance is $\operatorname{Var}(K)=\mathbb E[\Lambda]+\operatorname{Var}(\Lambda)$; extra-Poisson variance arises from the random integrated intensity $\Lambda$.
+Counts are conditionally independent between intervals given the simulated latent path. They are generally dependent marginally. The total and hourly PMFs use the same 10,000 default paths, with seed 7 and the shared simulation-based probability support. The mean count satisfies $\mathbb E[K]=\mathbb E[\Lambda]$, and its variance is $\mathrm{Var}(K)=\mathbb E[\Lambda]+\mathrm{Var}(\Lambda)$; extra-Poisson variance arises from the random integrated intensity $\Lambda$.
 
 ### Next-event CDF and joint mark forecast
 
@@ -619,7 +619,6 @@ The model estimates a shared environmental regime only in the sense that a commo
 
 Inspect the fitted state intensities, transition rates, stationary state probabilities, expected holding times, state-dependent marks, filtered state probabilities, unpenalized marked log-likelihood and optimizer diagnostics. If the contrast approaches one and the mark distributions coincide, the regimes become unidentified and the temporal model reduces to homogeneous Poisson. If the contrast equals one but marks differ, the timing is Poisson but mark dependence can remain. Near-boundary or weakly identified solutions require sensitivity analysis, matched-likelihood comparisons and out-of-sample validation.
 
-The marked MMPP likelihood is a standard hidden continuous-time Markov model construction; see [LaMa: Markov-modulated (marked) Poisson processes](https://janolefi.github.io/LaMa/articles/MMMPPs.html). The shared multiplier, presence gating, tied-timestamp approximation and empirical mark penalty are the particular specification adopted here.
 
 ## 7. Calendar Markov-Modulated Poisson Process
 
@@ -648,14 +647,14 @@ The calendar factor is shared across subjects and states. The transition generat
 Partition history at all occurrence timestamps, presence boundaries, and wall-clock hour boundaries. Within each interval $[v_{j-1},v_j)$ the calendar factor $C_j=C(v_{j-1})$ and presence indicators are constant. Define
 
 ```math
-r_{j,k}=C_j\sum_s P_{s,j}\mu_sc_k,\qquad D_j=\operatorname{diag}(r_{j,0},r_{j,1}),\qquad
+r_{j,k}=C_j\sum_s P_{s,j}\mu_sc_k,\qquad D_j=\mathrm{diag}(r_{j,0},r_{j,1}),\qquad
 B_j=e^{(Q-D_j)\Delta_j}.
 ```
 
 At the right endpoint $v_j$, the event factor uses the calendar value at the event timestamp, not the calendar factor of the preceding interval:
 
 ```math
-w_{j,k}=\prod_s[\mu_s C(v_j)c_k]^{n_{j,s}}\prod_m f_k(m)^{n_{j,m}},\qquad W_j=\operatorname{diag}(w_{j,0},w_{j,1}).
+w_{j,k}=\prod_s[\mu_s C(v_j)c_k]^{n_{j,s}}\prod_m f_k(m)^{n_{j,m}},\qquad W_j=\mathrm{diag}(w_{j,0},w_{j,1}).
 ```
 
 The forward recursion and normalized likelihood are identical to those of MMPP with these piecewise matrices:
@@ -757,7 +756,7 @@ This differs from an individual simulated trajectory $\mu_s C(t)c_{Z(t)}$. A sce
 For count forecasts, let $H_j$ be the residence time in the high state during forecast interval $j$ of duration $\Delta_j$. Conditional on the simulated state path,
 
 ```math
-K_j\mid H_j\sim\operatorname{Poisson}\left(C_j\sum_s\mu_s[\Delta_j+(c_1-1)H_j]\right).
+K_j\mid H_j\sim\mathrm{Poisson}\left(C_j\sum_s\mu_s[\Delta_j+(c_1-1)H_j]\right).
 ```
 
 State and remaining holding time are carried across calendar boundaries. The implementation uses the same Monte Carlo count support and simulation defaults as MMPP.
@@ -768,7 +767,7 @@ For next-event forecasts, use the time-ordered matrix product of killed transiti
 S(u_n)=p_a\left[\prod_{j=1}^{n}e^{(Q-D_j)\Delta_j}\right]\mathbf1,\qquad F(u_n)=1-S(u_n).
 ```
 
-Here $D_j=\operatorname{diag}(C_j\sum_s\mu_sc_k)$ assumes continuous future availability. Matrix products must retain chronological order: matrices for different calendar factors need not commute.
+Here $D_j=\mathrm{diag}(C_j\sum_s\mu_sc_k)$ assumes continuous future availability. Matrix products must retain chronological order: matrices for different calendar factors need not commute.
 
 Define $v_{j-1}=p_a\prod_{i<j}B_i$, the unnormalized surviving state distribution at the beginning of interval $j$. The unconditional next-event state masses are
 
@@ -903,7 +902,9 @@ For both Poisson models with shared calendar effects and continuous future avail
 The implemented Hawkes models use a diagonal excitation matrix with identical diagonal kernels. Shared parameters and shared histories are distinct assumptions. A general multivariate Hawkes intensity is
 
 ```math
-\lambda_s(t)=b_s(t)+\sum_r\sum_{i:s_i=r,t_i<t}\alpha_{sr}e^{-\kappa_{sr}(t-t_i)}.
+\lambda_s(t)=b_s(t)+
+\sum_r\sum_{i:s_i=r,t_i\lt t}
+\alpha_{sr}e^{-\kappa_{sr}(t-t_i)}.
 ```
 
 The integrated kernel matrix is $G_{sr}=\alpha_{sr}/\kappa_{sr}$. For the standard nonnegative linear model with constant baseline and continuous availability, stationarity requires the spectral radius $\varrho(G)<1$.
@@ -936,7 +937,7 @@ With common decay $\kappa$, stability requires $(\alpha_{\rm self}+(S-1)\alpha_{
 
 Setting excitation to zero gives the corresponding Poisson model; setting calendar coefficients to zero gives the corresponding non-calendar model. MMPP reduces to homogeneous Poisson timing when state intensities coincide. When both intensities and mark distributions coincide, transition rates are unidentified. Compare marked likelihoods only on equivalent observations and with consistent mark specifications; a marked MMPP likelihood is not directly comparable to an unmarked temporal likelihood. These nesting relationships do not justify naive likelihood-ratio tests: the excitation amplitude is on a boundary at zero and the decay parameter becomes unidentified. Calendar penalties must not be confused with unpenalized likelihood or raw parameter count in AIC/BIC. Use chronological evaluation with matched exposure and forecast information, predictive likelihood, binary event calibration, and appropriate count and mark scoring rules. Investigate optimizer convergence, parameter boundaries, sensitivity to the regularization coefficient and simulation error. The observation scheme, tied-event approximation and assumed presence must remain consistent across comparisons.
 
-### References for multivariate and grouped-event extensions
+### References
 
 - Bacry, E., Bompaire, M., Gaïffas, S., & Muzy, J.-F. (2020). [Sparse and low-rank multivariate Hawkes processes](https://www.jmlr.org/papers/v21/15-114.html). *Journal of Machine Learning Research*, 21(50), 1–32.
 - Bacry, E., & Muzy, J.-F. (2014). [Hawkes model for price and trades high-frequency dynamics](https://doi.org/10.1080/14697688.2014.897000). *Quantitative Finance*.

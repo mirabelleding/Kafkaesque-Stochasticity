@@ -43,7 +43,7 @@ This study examines the stochastic behaviour of Kafkaesque occurrences amidst th
 ### Subject Presence
 `presence` is subject-specific and supports multiple intervals.
 
-*When provided, it defines the complete exposure intervals, preventing absence from being misinterpreted as reduced occurrence intensity. All associated occurrences must fall within their subjects' presence intervals.*
+*When provided, it defines the complete exposure intervals, preventing non-presence from being misinterpreted as reduced occurrence intensity. All associated occurrences must fall within their subjects' presence intervals.*
 
 ```json
 {
@@ -81,7 +81,8 @@ model = KafkaesqueModel(
 
 model.fit()
 ```
-The `process` argument accepts `"poisson"`, `"calendar_poisson"`, `"hawkes"`, `"calendar_hawkes"`, or `"mmpp"`.
+The `process` argument accepts `"poisson"`, `"calendar_poisson"`,
+`"hawkes"`, `"calendar_hawkes"`, `"mmpp"`, or `"calendar_mmpp"`.
 
 *`presence` is optional.*
 
@@ -93,7 +94,6 @@ forecasts = model.predict(
     end="2026-11-24 18:00:00",
 )
 ```
-*`start` is optional; if not specified, defaulting to the end of the fitted observation period.*
 
 #### Outputs
 
@@ -109,9 +109,9 @@ forecasts.intensity
 |---|---|---|
 | `pmf` | `count` | Probability mass function of occurrence counts over the entire forecast horizon. |
 | `hourly_pmf` | `hour × count` | Probability mass function of occurrence counts within each forecast hour. |
-|`cumulative_probability`|`time`|Cumulative density function of the next occurrence time.|
-| `mark_distribution` | `subject × ka_score` | Joint subject and Kafkaesque Absurdity Score probability distribution for the next occurrence. |
-| `intensity` | `time` | Forecasted expected instaneous rates.|
+| `cdf` | `time` | Cumulative distribution function of the next occurrence time. |
+| `mark_distribution` | `subject × ka_score` | Joint subject and Kafkaesque Absurdity Score distribution for the next occurrence, conditional on at least one occurrence within the forecast horizon. |
+| `intensity` | `time × subject` | Forecasted expected instantaneous occurrence intensity by subject. |
 
 
 ## Stochastic Process Models
@@ -349,7 +349,41 @@ P(M_i=m\mid Z(t_i)=k)=f_k(m)
 
 Observed `ka_score` values inform latent-state inference, while future scores are forecast using state-dependent distributions.
 
-The `"mmpp"` specification models intensity through latent states without explicit day of week or hour effects in its initial formulation.
+With `process="mmpp"`, subject-specific occurrence intensity is
+modulated by a shared latent state:
+
+```math
+\lambda_s(t\mid Z(t)=k)=\mu_s c_k
+```
+
+Where:
+- $\mu_s$: Subject-specific baseline intensity.
+- $c_0=1$: Low-state intensity multiplier.
+- $c_1=e^\delta\geq1$: High-state intensity multiplier.
+- $\delta$: Log-intensity contrast between the two latent states.
+
+With `process="calendar_mmpp"`, deterministic calendar dependence
+is introduced into the state-dependent intensity:
+
+```math
+\lambda_s(t\mid Z(t)=k)
+=
+\mu_s c_k
+\exp\left(
+\beta_{\mathrm{day\_of\_week}(t)}
++\beta_{\mathrm{hour}(t)}
+\right)
+```
+
+Calendar coefficients are shared across subjects and latent states.
+The transition-rate matrix $Q$ remains time-homogeneous.
+
+This specification allows predictable calendar variation to be
+distinguished from persistent changes in latent intensity regimes.
+
+Both specifications estimate state-dependent `ka_score`
+distributions. Observed severity informs latent-state inference
+without directly triggering state transitions.
 
 
 ## Probabilistic Forecasting
@@ -370,33 +404,64 @@ Let $P_s(t)$ indicate whether subject $s$ is present:
 P_s(t)=
 \begin{cases}
 1,&\text{Subject is present}\\
-0,&\text{Subject is non-present}
+0,&\text{Subject is non-prescent}
 \end{cases}
 ```
 
-Apply the constraint to a subject-specific intensity:
+Apply the presence constraint to the subject-specific intensity:
 
 ```math
 \lambda_s^*(t)=P_s(t)\lambda_s(t)
 ```
 
-Under an event definition requiring the subject's active participation:
+Under an event definition requiring the subject's presence:
 
 ```math
 P_s(t)=0\implies\lambda_s^*(t)=0
 ```
 
-A minimal representation is `subject` and `presence_interval`, with each interval recording a period of confirmed presence. A Boolean at a single instant cannot describe a future or historical interval.
-
-When `presence=None`, no presence constraints are applied. Otherwise, occurrence intensity is restricted to the supplied presence intervals for the corresponding subjects.
-
-For a forecast interval, define the subject's total exposure time:
+For an observation interval $[a,b)$, define the subject's total
+exposure duration:
 
 ```math
 \tau_s(a,b)=\int_a^b P_s(t)\,dt
 ```
 
-The presence constraint applies across all three process families. It changes the observable event intensity, but additional assumptions may be required about how a history-dependent or latent state evolves while the subject is non-present.
+Exposure duration excludes periods of subject non-presence, distinguishing
+elapsed time from time at risk of occurrences.
+
+When provided, `presence` represents the complete historical exposure
+record. All occurrences must fall within the corresponding subjects'
+presence intervals.
+
+When `presence=None`, continuous historical exposure is assumed for
+all observed subjects, from the earliest to the latest occurrence
+timestamp, with a minimal extension to the final boundary.
+
+The presence constraint applies across all three process families.
+Historical non-presence suppresses observable occurrence intensity but
+does not suspend the underlying stochastic dynamics:
+
+- **Poisson:** Absence excludes the corresponding period from
+  observation exposure.
+- **Hawkes:** Excitation from previous occurrences continues to decay
+  in elapsed time during non-presence.
+- **MMPP:** The underlying latent state continues to evolve during
+  non-presence according to its transition-rate matrix.
+
+**Forecasting assumption:** All modelled subjects are assumed
+continuously present after the historical observation cutoff.
+Explicit future presence schedules are not currently supported.
+
+Consequently, for a future forecast interval $[a,b)$:
+
+```math
+P_s(t)=1,\qquad t\in[a,b)
+```
+
+```math
+\tau_s(a,b)=b-a
+```
 
 ### 3. Hourly Occurrence Count Distribution
 
@@ -583,8 +648,6 @@ The stochastic process models may be evaluated and compared using the following 
 | **Forecast log loss** | Evaluates predicted probabilities against observed outcomes; lower values indicate better predictive performance. |
 
 Log-likelihood and AIC assess historical model fit, while forecast log loss evaluates out-of-sample predictive performance.
-
-For additional evaluation methods, see [Methodology](docs/methodology.md#model-comparison-and-validation).
 
 
 ## Documentation
