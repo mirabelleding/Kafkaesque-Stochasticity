@@ -29,7 +29,14 @@ The observable historical intensity is
 T_s=\int P_s(t)\,dt.
 ```
 
-Supplied presence intervals represent the complete historical exposure record, with occurrences required to fall within the corresponding subject's intervals. Without supplied presence, the implementation infers exposure from the first and last occurrence timestamps (with a one-second extension of the final boundary). Ongoing intervals are closed at the input preparation time. Forecasts assume continuous future availability; explicit future presence schedules are not yet supported. In Hawkes models, excitation decays in elapsed wall-clock time even during historical absence. No unobserved events are assumed to occur during absence. Initial pre-observation excitation is zero.
+**Exposure assumptions:**
+
+- Supplied presence is complete; every occurrence must fall within its subject's intervals.
+- Without presence, infer exposure from the first to last occurrence, extending the final boundary by one second.
+- Close ongoing intervals at input preparation time.
+- Exclude subjects without historical occurrences: $S$ counts retained subjects; $K=|\mathcal M|=11$.
+- Assume continuous future presence; explicit future schedules are unsupported.
+- Hawkes excitation starts at zero and decays through non-presence in elapsed time; no unobserved events are assumed during non-presence.
 
 The temporal likelihood (conditional on presence and initial history) is
 
@@ -38,11 +45,15 @@ The temporal likelihood (conditional on presence and initial history) is
 -\sum_s\int P_s(t)\lambda_s(t\mid\mathcal H_t;\theta)\,dt.
 ```
 
-For Poisson and Hawkes models, likelihoods from multiple subject histories are combined under the assumed independent subject-process specification. In MMPP, subject processes are independent conditional on a shared latent state trajectory; the marginal likelihood integrates over this trajectory using a joint forward filter. Environment is not an explicit model dimension: a fit pools all supplied environments. To interpret pooled parameters as environment-specific, fit separate models to appropriately scoped occurrence and presence records.
+**Dependence and scope:**
+
+- Poisson and Hawkes: independent subject histories; combine their likelihoods.
+- MMPP: conditional independence given a shared latent path; marginalize it with a joint forward filter.
+- Environment is not a model dimension. Fit separate occurrence and presence records for environment-specific inference.
 
 ### Objective functions and numerical optimization
 
-An objective function is the mathematical quantity to be minimized or maximized during parameter estimation. A loss function measures disagreement with observations; a cost function often denotes an aggregated loss. These terms overlap, but an objective may also include regularization or other penalties. A likelihood function measures the support that the observed data provide for candidate parameters; it is not a probability distribution over the parameters.
+An objective is the criterion optimized during estimation. Loss measures disagreement with data; cost often aggregates losses. An objective may also include penalties. Likelihood measures support for candidate parameters, not a probability distribution over them.
 
 | Term | Interpretation |
 |---|---|
@@ -68,7 +79,7 @@ Here, $\Theta$ denotes the feasible parameter space. With regularization, the es
 \widehat\theta=\underset{\theta\in\Theta}{\mathrm{arg\,min}}\mathcal J(\theta).
 ```
 
-The penalized estimate generally differs from the unpenalized maximum likelihood estimate. A penalty is not itself part of the observed-data log-likelihood. Parameter bounds restrict the feasible space rather than adding a penalty to the objective.
+Penalization generally changes the estimate, not the observed-data likelihood. Bounds restrict the feasible space rather than penalize the objective.
 
 #### Model-specific objectives
 
@@ -78,14 +89,14 @@ The penalized estimate generally differs from the unpenalized maximum likelihood
 | Calendar Poisson | $-\ell_{\mathrm{profile}}(\boldsymbol\beta,\boldsymbol\gamma)+\frac{\rho}{2}(\|\boldsymbol\beta\|_2^2+\|\boldsymbol\gamma\|_2^2)$ | L-BFGS-B, analytical gradient |
 | Hawkes | $-\ell(\theta)$ | L-BFGS-B, numerical gradient |
 | Calendar Hawkes | $-\ell(\theta)+\frac{\rho}{2}(\|\boldsymbol\beta\|_2^2+\|\boldsymbol\gamma\|_2^2)$ | L-BFGS-B, numerical gradient |
-| MMPP | $-\ell(\theta)-\rho_m\sum_k\sum_m f_{\mathrm{ref}}(m)\log f_k(m)$ | L-BFGS-B, numerical gradient |
-| Calendar MMPP | $-\ell(\theta)-\rho_m\sum_k\sum_m f_{\mathrm{ref}}(m)\log f_k(m)+\frac{\rho}{2}(\|\boldsymbol\beta\|^2+\|\boldsymbol\gamma\|^2)$ | L-BFGS-B, numerical gradient |
+| MMPP | $-\ell(\theta)-\frac{\rho_m}{S}\sum_{k,s,m} f_{\mathrm{ref},s}(m)\log f_{s,k}(m)$ | L-BFGS-B, numerical gradient |
+| Calendar MMPP | $-\ell(\theta)-\frac{\rho_m}{S}\sum_{k,s,m} f_{\mathrm{ref},s}(m)\log f_{s,k}(m)+\frac{\rho}{2}(\|\boldsymbol\beta\|^2+\|\boldsymbol\gamma\|^2)$ | L-BFGS-B, numerical gradient |
 
-Calendar Poisson eliminates the baseline rates analytically before numerical optimization, yielding a profile likelihood. The other numerically fitted processes optimize their temporal parameters jointly; MMPP additionally estimates state-dependent mark probabilities. For MMPP, the cross-entropy penalty shown above is equivalent to a KL-divergence penalty up to an additive constant independent of the fitted parameters.
+Calendar Poisson profiles out baseline rates analytically. Other numerical models jointly optimize temporal parameters; MMPP also estimates subject-specific marks with a shared state effect. Its cross-entropy penalty equals a KL penalty up to a parameter-independent constant.
 
 #### Objective evaluation and optimization
 
-The objective and optimizer have distinct responsibilities. The objective evaluates a candidate parameter vector; the optimizer searches the feasible parameter space. For a differentiable objective, the gradient is
+The objective evaluates parameters; the optimizer searches the feasible space. For a differentiable objective,
 
 ```math
 \nabla_\theta\mathcal J(\theta)=
@@ -93,11 +104,14 @@ The objective and optimizer have distinct responsibilities. The objective evalua
 \frac{\partial\mathcal J}{\partial\theta_p}\right)^\top.
 ```
 
-At an unconstrained differentiable interior minimum, the gradient vanishes. For a constrained minimum, the gradient need not vanish at active bounds. L-BFGS-B is a limited-memory quasi-Newton optimization method supporting box constraints. Calendar Poisson supplies an analytical gradient, while the current Hawkes and MMPP implementations use finite-difference gradients. Multiple initializations are used for the latter models to reduce sensitivity to the starting point; convergence does not guarantee a global optimum.
+- Interior minimum: the gradient vanishes; at active bounds it need not.
+- L-BFGS-B: limited-memory quasi-Newton optimization with box constraints.
+- Calendar Poisson supplies analytical gradients; Hawkes and MMPP use finite differences and multiple starts to reduce initialization sensitivity.
+- Convergence does not guarantee global optimality.
 
 #### Finite-difference gradient estimation
 
-For a parameter vector $\theta\in\mathbb R^p$, let $e_i$ be the $i$-th standard basis vector (one in coordinate $i$, zero elsewhere), and let $\epsilon>0$ be a small numerical perturbation. Forward finite differences approximate a partial derivative by
+For $\theta\in\mathbb R^p$, let $e_i$ be the $i$-th standard basis vector and $\epsilon\gt0$ a small perturbation. Forward difference:
 
 ```math
 \frac{\partial\mathcal J}{\partial\theta_i}(\theta)
@@ -105,7 +119,7 @@ For a parameter vector $\theta\in\mathbb R^p$, let $e_i$ be the $i$-th standard 
 \frac{\mathcal J(\theta+\epsilon e_i)-\mathcal J(\theta)}{\epsilon}.
 ```
 
-The other $p-1$ coordinates are held fixed. For example, with three parameters, $e_2=(0,1,0)^\top$, so $\theta+\epsilon e_2=(\theta_1,\theta_2+\epsilon,\theta_3)^\top$. Repeating the approximation for every coordinate constructs the numerical gradient. At active parameter bounds the perturbation direction or size may be adjusted to remain feasible.
+Hold the other coordinates fixed, e.g., $\theta+\epsilon e_2=(\theta_1,\theta_2+\epsilon,\theta_3)^\top$. Repeat for each coordinate; adjust perturbations at bounds to remain feasible.
 
 A Taylor expansion explains the approximation, assuming sufficient differentiability:
 
@@ -124,7 +138,7 @@ After subtracting $\mathcal J(\theta)$ and dividing by $\epsilon$, the forward a
 \frac{\mathcal J(\theta+\epsilon e_i)-\mathcal J(\theta-\epsilon e_i)}{2\epsilon}.
 ```
 
-Its truncation error is $O(\epsilon^2)$ under sufficient smoothness. Central differences require both perturbed evaluations to be feasible. A smaller perturbation reduces truncation error only until floating-point cancellation becomes important: subtraction of nearly equal objective values and division by a very small $\epsilon$ amplify rounding errors. A useful simplified error model for forward differences is $O(\epsilon)+O(u/\epsilon)$, where $u$ is machine precision and constants depend on objective and parameter scales.
+Central differences have $O(\epsilon^2)$ truncation error under sufficient smoothness and require feasible perturbations on both sides. Excessively small steps amplify cancellation and rounding error. Forward-difference error is approximately $O(\epsilon)+O(u/\epsilon)$, with machine precision $u$ and scale-dependent constants.
 
 | Gradient method | Typical objective evaluations for $p$ coordinates | Truncation error |
 |---|---:|---|
@@ -132,7 +146,53 @@ Its truncation error is $O(\epsilon^2)$ under sufficient smoothness. Central dif
 | Central finite difference | $2p$ for the gradient, plus an objective evaluation if separately required | $O(\epsilon^2)$ |
 | Analytical gradient | No coordinate-wise finite-difference perturbations | No finite-difference truncation error |
 
-Analytical gradients may share computations with the objective and can be returned jointly to SciPy using `jac=True`. They still involve floating-point error, and their computational cost depends on the derivative calculation. The current Calendar Poisson implementation uses this approach; the numerical likelihood optimizations for Hawkes and MMPP use finite differences. Line searches, bound handling and multiple initializations affect total evaluation counts.
+Analytical gradients may share objective computations via `jac=True` (Calendar Poisson). They avoid finite-difference truncation, not floating-point error. Cost depends on derivative computation, line searches, bounds and initialization count.
+
+#### Convergence criteria and computational budgets
+
+Numerical optimization generates a sequence of parameter estimates intended to approach a constrained solution. L-BFGS-B may report convergence when the relative decrease in the objective satisfies
+
+```math
+\frac{\mathcal J(\theta^{(i)})-\mathcal J(\theta^{(i+1)})}
+{\max\{ |\mathcal J(\theta^{(i)})|,|\mathcal J(\theta^{(i+1)})|,1\}}
+\leq \varepsilon_f,
+```
+
+or when the infinity norm of the projected gradient satisfies
+
+```math
+\|\nabla_{\mathrm{proj}}\mathcal J(\theta^{(i)})\|_\infty\leq\varepsilon_g.
+```
+
+The projected gradient accounts for active parameter bounds. For box constraints $[l,u]$, it can be expressed as $\theta-\Pi_{[l,u]}(\theta-\nabla\mathcal J(\theta))$, where $\Pi$ denotes coordinate-wise projection onto the feasible box. It may vanish even when the ordinary gradient does not.
+
+| Option | Interpretation |
+|---|---|
+| `ftol` | Relative objective reduction tolerance |
+| `gtol` | Projected-gradient tolerance |
+| `maxiter` | Maximum optimizer iterations |
+| `maxfun` | Objective evaluation budget |
+| `maxls` | Maximum line-search steps per iteration |
+
+| Termination message | Criterion |
+|---|---|
+| `CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH` | `ftol = factr * np.finfo(float).eps` |
+| `CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL` | `gtol` |
+
+Small objective improvement does not imply a small projected gradient.
+
+For forward finite differences with $p$ optimization coordinates, a full gradient requires approximately $p+1$ objective evaluations including the unperturbed evaluation. A dimension-dependent budget can be specified as
+
+```math
+N_{\mathrm{fun}}=\kappa_{\mathrm{budget}}N_{\mathrm{iter}}(p+1),
+```
+
+**Budget and result selection:**
+
+- $\kappa_{\mathrm{budget}}=2$ allows extra line-search evaluations; this heuristic is neither a convergence guarantee nor a strict cap (`maxfun` may be exceeded by numerical differentiation).
+- Each initialization receives its own budget. Calendar Poisson's analytical gradient avoids coordinate-wise perturbations.
+- Retain the successful finite result with the lowest objective; otherwise report all termination messages.
+- Exhausting the budget does not establish nonexistence of an optimum. Convergence does not establish global optimality or identifiability.
 
 #### Optimization diagnostics
 
@@ -148,7 +208,9 @@ In the implementation, `_objective()` denotes the complete minimization criterio
 | `nfev` | Number of objective evaluations, including numerical-gradient evaluations |
 | `njev` | Number of gradient evaluations, when available |
 
-Optimized coordinates may require transformations before statistical interpretation (e.g., exponentiating log-decay or log-transition rates). The value `fun` is not necessarily the negative unpenalized log-likelihood: it may include regularization and omit parameter-independent terms. Information criteria and likelihood-based comparisons therefore require the appropriate unpenalized likelihood on comparable observations. Training objective values are also distinct from out-of-sample predictive losses used to evaluate forecasts or select regularization hyperparameters.
+- Transform optimized coordinates (e.g., exponentiate log-rates) before interpretation.
+- `fun` may include penalties or omit parameter-independent terms. Use comparable unpenalized likelihoods for information criteria.
+- Distinguish training objectives from out-of-sample losses used for forecasting and hyperparameter selection.
 
 ## 2. Homogeneous Poisson Process
 
@@ -176,7 +238,7 @@ For positive exposure, maximizing this expression yields
 \widehat\mu_s=\frac{n_s}{T_s}.
 ```
 
-When $n_s=0$, the fitted intensity is zero. This is a boundary estimate, not proof that future occurrences are impossible.
+Zero counts imply a zero analytical rate for positive exposure, not impossibility of future occurrences. Such subjects are excluded during input preparation.
 
 ### Forecasts
 
@@ -187,7 +249,7 @@ The independent subject processes superpose to a Poisson process with intensity 
 N(t)-N(a)\sim\mathrm{Poisson}(\Lambda(a,t)).
 ```
 
-The first-occurrence waiting time is exponential with rate $\lambda$ when $\lambda>0$. Increments are independent and stationary under uninterrupted availability.
+The first-occurrence waiting time is exponential with rate $\lambda$ when $\lambda\gt 0$. Increments are independent and stationary under uninterrupted availability.
 
 ## 3. Calendar Poisson Process
 
@@ -207,7 +269,9 @@ For positive $\mu_s$, $\beta_{0,s}=\log\mu_s$. The multiplicative parameterizati
 | $\gamma_h$ | dimensionless | Twenty-four shared hourly log-intensity coefficients |
 | $\rho$ | dimensionless | L2 regularization strength (hyperparameter) |
 
-Calendar effects are additive on the log scale and multiplicative on the intensity scale. No weekday–hour interaction is estimated. A coefficient of zero corresponds to a multiplier of one; a coefficient of $\log2$ doubles intensity, holding other terms constant. The two additive shift redundancies can be absorbed into subject baselines. Positive L2 regularization selects centered effects (in the unconstrained parameterization) and resolves these redundancies.
+- Calendar effects add on the log scale and multiply intensity; no weekday–hour interaction.
+- Zero means no change; $\log 2$ doubles intensity, other terms fixed.
+- Two additive shifts can be absorbed into subject baselines. Positive L2 regularization selects centered effects in the unconstrained parameterization.
 
 ### Exposure tensor and profile likelihood
 
@@ -232,7 +296,7 @@ Substitution into the likelihood yields, up to terms independent of calendar coe
 +\frac{\rho}{2}\left(\sum_d\beta_d^2+\sum_h\gamma_h^2\right).
 ```
 
-Subjects without observed events contribute zero to the profiled objective. They retain their zero baseline intensity. The provisional regularization coefficient is $\rho=1$; its predictive suitability should be assessed by chronological validation. The baseline rates are not penalized.
+Default $\rho=1$; baseline rates are unpenalized. Assess regularization by chronological validation. Zero-count subjects are excluded.
 
 ### Analytical gradient
 
@@ -249,11 +313,11 @@ r_{d,h}=\sum_s\widehat n_{s,d,h}-n_{d,h}.
 \frac{\partial\mathcal L}{\partial\gamma_h}=\sum_d r_{d,h}+\rho\gamma_h.
 ```
 
-The optimization uses L-BFGS-B, a zero-initialized 31-element coefficient vector, and the analytical gradient. Weighted exposure normalization is evaluated in logarithmic space using log-sum-exp; zero exposure contributes zero weight. The 31 coefficients are not 31 independent unpenalized degrees of freedom.
+L-BFGS-B uses 31 zero-initialized coefficients and an analytical gradient. Log-sum-exp stabilizes exposure normalization; zero exposure contributes zero weight. The 31 coordinates are not 31 independent unpenalized parameters.
 
 ### Forecasts
 
-Calendar intensity is piecewise constant within calendar hours. For a partition $a=u_0<\cdots<u_J=b$ at calendar-hour boundaries (including partial hours),
+Calendar intensity is piecewise constant within calendar hours. For a partition $a=u_0\lt \cdots\lt u_J=b$ at calendar-hour boundaries (including partial hours),
 
 ```math
 \Lambda(a,b)=\sum_{j=0}^{J-1}\sum_s\mu_s C(u_j)(u_{j+1}-u_j).
@@ -266,7 +330,7 @@ The integrated count distribution is Poisson with mean $\Lambda(a,b)$. Increment
 `process="hawkes"`
 
 ```math
-\lambda_s(t\mid\mathcal H_t)=\mu_s+\alpha R_s(t),\qquad
+\lambda_s(t\mid\mathcal H_t)=\mu_s+\alpha_s R_s(t),\qquad
 R_s(t)=\sum_{i:s_i=s,\,t_i\lt t}e^{-\kappa(t-t_i)}.
 ```
 
@@ -275,109 +339,127 @@ The decay rate $\kappa$ is named `_beta` in the implementation. This notation di
 | Parameter | Unit | Interpretation |
 |---|---|---|
 | $\mu_s$ | occurrences/hour | Subject-specific exogenous baseline |
-| $\alpha$ | occurrences/hour | Excitation jump per occurrence |
-| $\kappa$ (code: `beta`) | 1/hour | Exponential excitation decay rate |
-| $\eta=\alpha/\kappa$ | dimensionless | Branching ratio |
+| $\alpha_s$ | occurrences/hour | Subject-specific excitation jump per occurrence |
+| $\kappa$ (code: `beta`) | 1/hour | Shared exponential excitation decay rate |
+| $\eta_s=\alpha_s/\kappa$ | dimensionless | Subject-specific branching ratio |
 
-The initial specification shares $\alpha$ and $\kappa$ across subjects, but each subject has its own excitation history. Cross-subject excitation is zero. Marks do not affect excitation in the implemented specification.
+Baselines, amplitudes, branching ratios and histories are subject-specific; decay $\kappa$ is shared. No cross-subject or mark-dependent excitation.
 
 ### Kernel, branching and stability
 
 ```math
-\phi(u)=\alpha e^{-\kappa u}\mathbf1_{\{u>0\}},\qquad
-\eta=\int_0^\infty\phi(u)\,du=\frac{\alpha}{\kappa}.
+\phi_s(u)=\alpha_s e^{-\kappa u}\mathbf1_{\{u\gt 0\}},\qquad
+\eta_s=\int_0^\infty\phi_s(u)\,du=\frac{\alpha_s}{\kappa}.
 ```
 
-The branching representation treats baseline occurrences as immigrants and subsequent excited occurrences as offspring, which can generate further offspring. With $0\leq\eta<1$ and $\kappa>0$, the expected total cluster size including its immigrant is $1/(1-\eta)$ under uninterrupted availability. A single event's excitation half-life is $\log 2/\kappa$. The long-run mean intensity with constant baseline and continuous availability is
+Baseline events are immigrants; excited events are offspring that may generate further offspring. Under continuous presence, with $0\leq\eta_s\lt1$ and $\kappa\gt0$:
+
+| Quantity | Value |
+|---|---|
+| Expected cluster size (including immigrant) | $1/(1-\eta_s)$ |
+| Expected descendants | $\eta_s/(1-\eta_s)$ |
+| Shared kernel half-life | $\log 2/\kappa$ |
+
+The stationary mean intensity with constant baseline is
 
 ```math
-\overline\lambda_s=\frac{\mu_s}{1-\eta}.
+\overline\lambda_s=\frac{\mu_s}{1-\eta_s}.
 ```
 
 The branching ratio is a model-implied offspring expectation, not a causal attribution established by observational data.
 
 ### Historical excitation and tied timestamps
 
-For distinct timestamps $v_1<\cdots<v_K$ within a subject and their multiplicities $c_j$,
+For distinct timestamps $v_1\lt\cdots\lt v_J$ within a subject and their multiplicities $c_j$,
 
 ```math
 R_s(v_1)=0,\qquad R_s(v_j)=e^{-\kappa(v_j-v_{j-1})}[R_s(v_{j-1})+c_{j-1}].
 ```
 
-All occurrences at the same recorded timestamp receive the same pre-event intensity; the group produces a combined subsequent jump $c_j\alpha$. This preserves interaction-level recording and does not invent within-interaction ordering. Applying the simple-process likelihood to tied events is an approximation, not an exact likelihood for simultaneous batches or interval-censored event times. The continuous-time simulator still produces distinct event times. A batch-arrival or rounded-time observation model would be a separate extension.
+All tied events share the pre-event intensity and produce a combined jump $c_j\alpha_s$. No artificial ordering is introduced. This approximates a simple-process likelihood, not an exact batch or interval-censored likelihood. Simulation retains distinct continuous event times; batch or rounded-time models require separate specifications.
 
-For each presence interval $[l,u)$, define $L_i=\max(l-t_i,0)$ and $U_i=\max(u-t_i,0)$. The integrated historical excitation (before multiplication by $\alpha$) is
+For each presence interval $[l,u)$, define $L_i=\max(l-t_i,0)$ and $U_i=\max(u-t_i,0)$. The integrated historical excitation (before multiplication by $\alpha_s$) is
 
 ```math
 I_s(\kappa)=\sum_{[l,u)\in\mathcal P_s}\sum_{i:s_i=s}
 \frac{e^{-\kappa L_i}-e^{-\kappa U_i}}{\kappa}.
 ```
 
-Excitation continues to decay during absences, while the observable intensity is zero. The negative temporal log-likelihood is
+Excitation continues to decay during non-presence, while the observable intensity is zero. The negative temporal log-likelihood is
 
 ```math
--\ell=\sum_s\left[\mu_sT_s+\alpha I_s(\kappa)
--\sum_{i:s_i=s}\log(\mu_s+\alpha R_s(t_i))\right].
+-\ell=\sum_s\left[\mu_sT_s+\alpha_s I_s(\kappa)
+-\sum_{i:s_i=s}\log(\mu_s+\alpha_s R_s(t_i))\right].
 ```
 
 ### Numerical estimation
 
-For subjects with events, let $\widetilde\mu_s=n_s/T_s$. Optimize log-baseline multipliers $\xi_s$, branching ratio $\eta$, and log-decay $z$:
+For subjects with events, let $\widetilde\mu_s=n_s/T_s$. Optimize log-baseline multipliers $\xi_s$, subject-specific branching ratios $\eta_s$, and shared log-decay $z$:
 
 ```math
 \mu_s=\widetilde\mu_s e^{\xi_s},\qquad
-\kappa=e^z,\qquad\alpha=\eta\kappa.
+\kappa=e^z,\qquad\alpha_s=\eta_s\kappa.
 ```
 
-Subjects without events retain zero baseline and do not contribute to the parameter optimization. L-BFGS-B uses numerical gradients, three initial decay values (1/168, 1/24, 1 per hour), initial branching ratio 0.2, and zero initial log-baseline multipliers. The best converged finite objective is retained. Bounds are $\xi_s\in[-30,0]$, $\eta\in[0,1-10^{-6}]$, and $\kappa\in[1/8760,3600]$ per hour. These are implementation choices, not universal statistical constraints; estimates at bounds warrant examination. When $\eta=0$, decay is unidentified. No L2 penalty is applied to the Hawkes excitation parameters.
+Optimize $(\boldsymbol\xi,\boldsymbol\eta,z)$: $2S+1$ coordinates. L-BFGS-B uses numerical gradients and retains the best successful finite result.
+
+| Parameter | Initialization | Bounds |
+|---|---|---|
+| $\xi_s$ | 0 | $[-30,0]$ |
+| $\eta_s$ | 0.2 | $[0,1-10^{-6}]$ |
+| $\kappa$ (via $z$) | 1/168, 1/24, 1 per hour | $[1/8760,3600]$ per hour |
+
+Bounds are numerical choices; inspect boundary estimates. The shared decay is unidentified if all branching ratios vanish, not merely one. No excitation penalty is applied.
 
 ## 5. Calendar Hawkes Process
 
 `process="calendar_hawkes"`
 
 ```math
-\lambda_s(t\mid\mathcal H_t)=\mu_s e^{\beta_{d(t)}+\gamma_{h(t)}}+\alpha R_s(t).
+\lambda_s(t\mid\mathcal H_t)=\mu_s e^{\beta_{d(t)}+\gamma_{h(t)}}+\alpha_s R_s(t).
 ```
 
 | Parameter | Unit | Interpretation |
 |---|---|---|
 | $\mu_s$ | occurrences/hour | Subject-specific exogenous baseline |
 | $\beta_d,\gamma_h$ | dimensionless | Shared weekday and hour log-intensity effects |
-| $\alpha$ | occurrences/hour | Shared excitation jump |
+| $\alpha_s$ | occurrences/hour | Subject-specific excitation jump |
 | $\kappa$ | 1/hour | Shared decay rate |
-| $\eta=\alpha/\kappa$ | dimensionless | Branching ratio |
+| $\eta_s=\alpha_s/\kappa$ | dimensionless | Subject-specific branching ratio |
 | $\rho$ | dimensionless | Calendar L2 penalty strength |
 
 Calendar effects modify the immigrant baseline only, not the offspring kernel. The process combines deterministic temporal variation and history-dependent clustering.
 
 ### Joint estimation
 
-The profile-likelihood formula for Calendar Poisson does not carry over directly because the logarithm contains a sum of baseline and excitation terms. The parameters are estimated jointly by minimizing
+Unlike Calendar Poisson, the baseline and excitation appear additively inside the logarithm, preventing the same profiling approach. Minimize jointly:
 
 ```math
 \mathcal L=\sum_s\left[
 \mu_s\sum_{d,h}T_{s,d,h}e^{\beta_d+\gamma_h}
-+\alpha I_s(\kappa)
--\sum_{i:s_i=s}\log\left(\mu_s e^{\beta_{d(t_i)}+\gamma_{h(t_i)}}+\alpha R_s(t_i)\right)
++\alpha_s I_s(\kappa)
+-\sum_{i:s_i=s}\log\left(\mu_s e^{\beta_{d(t_i)}+\gamma_{h(t_i)}}+\alpha_s R_s(t_i)\right)
 \right]+\frac{\rho}{2}(\|\boldsymbol\beta\|_2^2+\|\boldsymbol\gamma\|_2^2).
 ```
 
-The parameter vector is $(\boldsymbol\xi,\boldsymbol\beta,\boldsymbol\gamma,\eta,z)$ with $S_{\mathrm{active}}+33$ numerical coordinates. L-BFGS-B uses numerical gradients and the same excitation initialization and bounds as Hawkes. Baseline log-multipliers are bounded by $[-30,30]$, calendar coefficients by $[-10,10]$, and the provisional calendar penalty is 1. The upper baseline bound differs from homogeneous Hawkes because calendar-weighted exposure differs from ordinary exposure. The same caveats concerning tied timestamps and conditional historical presence apply.
+Optimize $(\boldsymbol\xi,\boldsymbol\beta,\boldsymbol\gamma,\boldsymbol\eta,z)$: $2S+32$ coordinates. Use Hawkes excitation bounds, starts and numerical gradients. Baseline log-multipliers use $[-30,30]$ (calendar-weighted exposure differs); calendar coefficients use $[-10,10]$, with default penalty 1. Ties and historical presence follow Hawkes.
 
-## 6. Two-State Markov-Modulated Poisson Process
+## 6. Markov-Modulated Poisson Process
 
 `process="mmpp"`
 
+The model uses a two-state continuous-time Markov chain shared across all subjects.
+
 ### Latent intensity regimes
 
-Unlike Hawkes processes, the MMPP does not assume that occurrences directly increase future intensity. Instead, all subjects in the fitted population share an unobserved continuous-time Markov chain $Z(t)\in\{0,1\}$. Conditional on the state trajectory, subject-specific occurrence processes are independent Poisson processes with state-dependent intensities:
+All subjects share an unobserved CTMC $Z(t)\in\{0,1\}$. Given its trajectory, subject processes are independent Poisson processes with intensities:
 
 ```math
 \lambda_s(t\mid Z(t)=k)=\mu_s c_k,
 \qquad c_0=1,\quad c_1=e^\delta\geq1.
 ```
 
-The low-state rates $\mu_s$ are subject-specific, while the high-state intensity multiplier $c_1$ is shared. This is a parsimonious alternative to estimating a separate intensity in each state for every subject. State labels are ordered by occurrence intensity, not by severity. At $\delta=0$, the intensity regimes coincide; state-dependent marks may still distinguish them. Calendar effects and event-triggered excitation are not included in this specification.
+Low-state baselines $\mu_s$ are subject-specific; the high-state multiplier $c_1$ is shared. States are ordered by intensity, not severity. At $\delta=0$, intensities coincide, but marks may still distinguish states. No calendar effects or event-triggered excitation.
 
 | Parameter | Unit | Interpretation |
 |---|---|---|
@@ -386,7 +468,9 @@ The low-state rates $\mu_s$ are subject-specific, while the high-state intensity
 | $c_1=e^\delta$ | dimensionless | Common high-state multiplier |
 | $q_{01}$ | 1/hour | Transition rate from low to high state |
 | $q_{10}$ | 1/hour | Transition rate from high to low state |
-| $f_k(m)$ | probability | Conditional mark distribution in state $k$, pooled across subjects |
+| $a_{s,m}$ | dimensionless | Subject-specific baseline severity logit |
+| $b_m$ | dimensionless | Shared high-state severity log-odds effect |
+| $f_{s,k}(m)$ | probability | Subject- and state-conditional mark distribution |
 | $\rho_m$ | dimensionless | Mark regularization strength |
 
 ### Continuous-time Markov chain
@@ -419,27 +503,46 @@ p(u)=p(0)e^{Qu}=\boldsymbol\pi+[p(0)-\boldsymbol\pi]e^{-(q_{01}+q_{10})u}.
 
 The relaxation timescale of state probabilities is $1/(q_{01}+q_{10})$. It is distinct from the mean duration of either state. Under continuous availability, the stationary mean subject intensity is $\overline\lambda_s=\mu_s(\pi_0+c_1\pi_1)$.
 
-The shared latent state induces dependence between subject counts marginally, even though subject processes are conditionally independent given the state path. Fitting a single environment makes the regime interpretable as environment-wide in a statistical sense; the state is not a directly observed organizational condition or evidence of causation.
+A shared latent path induces marginal count dependence despite conditional independence. A single-environment fit describes a common statistical regime, not an observed organizational condition or causal mechanism.
 
-### State-dependent severity and marked intensity
+### Subject- and state-dependent severity and marked intensity
 
-For the ordered score categories $m\in\mathcal M$, define
+For score categories $m\in\mathcal M$, define the subject- and state-conditional mark distribution
 
 ```math
-f_k(m)=P(M_i=m\mid Z(t_i)=k),\qquad \sum_m f_k(m)=1.
+f_{s,k}(m)=P(M_i=m\mid s_i=s,Z(t_i)=k),\qquad \sum_m f_{s,k}(m)=1.
 ```
+
+The model uses a softmax parameterization with subject-specific baseline logits $a_{s,m}$ and a shared latent-state effect $b_m$:
+
+```math
+f_{s,k}(m)=\mathrm{softmax}_m(\mathbf a_s+k\mathbf b)
+=\frac{\exp(a_{s,m}+kb_m)}{\sum_{m'\in\mathcal M}\exp(a_{s,m'}+kb_{m'})}.
+```
+
+Fix $a_{s,m_0}=b_{m_0}=0$ for reference category $m_0$ (`inf`), for every subject. This removes softmax shift invariance, leaving $(S+1)(K-1)$ free coordinates. Relative to the reference:
+
+```math
+\log\frac{f_{s,k}(m)}{f_{s,k}(m_0)}=a_{s,m}+kb_m,
+\qquad
+\frac{f_{s,1}(m)/f_{s,1}(m_0)}{f_{s,0}(m)/f_{s,0}(m_0)}=e^{b_m}.
+```
+
+- The shared effect changes log odds, not absolute probabilities; subjects retain distinct severity distributions.
+- Positive $b_m$ increases odds relative to the reference in state 1, but normalization may still reduce the absolute probability.
+- Individual state effects would require $2S(K-1)$ parameters; sharing the effect is more parsimonious while retaining one latent chain.
 
 The marked observable intensity is
 
 ```math
-\lambda_s^*(t,m\mid Z(t)=k)=P_s(t)\mu_s c_k f_k(m).
+\lambda_s^*(t,m\mid Z(t)=k)=P_s(t)\mu_s c_k f_{s,k}(m).
 ```
 
-A single mark distribution per state is estimated across subjects. The mark probabilities enter the likelihood and therefore influence state inference. Marks do not change the transition rates or directly trigger state transitions. The high-intensity state is not constrained to have larger marks. Scores are categorical; the `inf` category is never treated as a numerical infinity. The ordered categories are used to diversify optimizer initializations, not to impose a trend on severity.
+Marks inform state inference conditional on subject; they do not trigger transitions or change transition rates. High intensity does not imply high severity. Scores (including `inf`) are categorical; ordered tilts diversify starts without constraining the fitted trend.
 
 ### Historical observation schedule and survival propagation
 
-Partition the observed history at every presence boundary and every distinct occurrence timestamp, including the first and final observation boundaries. Let $v_j$ denote a boundary, $\Delta_j=v_j-v_{j-1}$, and $P_{s,j}$ be the presence indicator in the preceding interval. The aggregate intensity in state $k$ within the interval is
+Partition at presence boundaries and distinct event timestamps, including both observation endpoints. Let $v_j$ be a boundary, $\Delta_j=v_j-v_{j-1}$ and $P_{s,j}$ the preceding interval’s presence. Aggregate state intensity:
 
 ```math
 r_{j,k}=\sum_s P_{s,j}\mu_s c_k,\qquad D_j=\mathrm{diag}(r_{j,0},r_{j,1}).
@@ -451,19 +554,32 @@ The matrix
 B_j=e^{(Q-D_j)\Delta_j}
 ```
 
-propagates state probability jointly with the condition that no occurrence has been observed in the interval. This is a substochastic matrix: its row sums are probabilities of surviving the interval without an occurrence, not ordinary transition probabilities. When all subjects are absent, $D_j=0$ and $B_j=e^{Q\Delta_j}$. The latent state still evolves during absence.
+propagates state probability conditional on no observed events (joint survival mass). Row sums are no-event probabilities, not ordinary transition probabilities. With all subjects non-present, $D_j=0$ and $B_j=e^{Q\Delta_j}$: state evolution continues.
 
-Let $n_{j,s}$ and $n_{j,m}$ be the counts by subject and mark at boundary $v_j$. The state-specific event factor is
+Let $n_{j,s,m}$ count occurrences of subject $s$ with severity $m$ at boundary $v_j$, and let $n_{j,s}=\sum_m n_{j,s,m}$. The state-specific event factor is
 
 ```math
-w_{j,k}=\prod_s(\mu_sc_k)^{n_{j,s}}\prod_m f_k(m)^{n_{j,m}},\qquad W_j=\mathrm{diag}(w_{j,0},w_{j,1}).
+w_{j,k}=\prod_s(\mu_sc_k)^{n_{j,s}}\prod_s\prod_m f_{s,k}(m)^{n_{j,s,m}},\qquad W_j=\mathrm{diag}(w_{j,0},w_{j,1}).
 ```
 
-Presence at occurrence times is guaranteed by input validation. When no events are recorded at a boundary, $W_j=I$. Tied timestamps retain every observed mark and subject, using a common latent state for the group and no artificial within-group transition or ordering. As with Hawkes, this is a grouped-timestamp approximation to the continuous-time marked point-process likelihood, not an exact batch-arrival likelihood.
+The log emission factor is
+
+```math
+\log w_{j,k}=\sum_s n_{j,s}\log(\mu_s c_k)+\sum_{s,m}n_{j,s,m}\log f_{s,k}(m).
+```
+
+| Array | Dimensions |
+|---|---|
+| `history.mark_counts` | `boundary × subject × ka_score` |
+| `log_marks` | `state × subject × ka_score` |
+
+`np.einsum("tsm,ksm->tk", history.mark_counts, log_marks)` preserves subject–severity pairings, including ties; separate marginal counts would lose them.
+
+Input validation guarantees event-time presence. Without events, $W_j=I$. Ties retain all subject–mark pairs with one common state and no artificial ordering or transition. This is a grouped-timestamp approximation, not an exact batch likelihood.
 
 ### Filtering and likelihood
 
-Initialize the state distribution at the first historical boundary using $p_{\mathrm{initial}}=\boldsymbol\pi$. With an initial zero-duration interval, apply the event factor even if an occurrence is recorded at the first boundary. For $J$ ordered interval/event factors, the observed-data likelihood integrates out the latent states:
+Initialize at the first boundary with $p_{\mathrm{initial}}=\boldsymbol\pi$. The initial interval has zero duration but includes any initial event factor. Marginalize states over $J$ ordered factors:
 
 ```math
 L(\theta)=\boldsymbol\pi\left[\prod_{j=1}^{J} B_j W_j\right]\mathbf1,
@@ -486,7 +602,7 @@ Directly multiplying a long sequence of these matrices can cause numerical under
 z_j=\widetilde p_j\mathbf1,\qquad p_j=\frac{\widetilde p_j}{z_j}.
 ```
 
-The normalized vector $p_j$ gives the filtered state probabilities using information available through $v_j$. The marked temporal log-likelihood is
+The normalized vector $p_j$ gives the filtered state probabilities using information available through $v_j$. The joint marked log-likelihood is
 
 ```math
 \ell(\theta)=\sum_j\log z_j.
@@ -505,9 +621,18 @@ Since $p_J\mathbf1=1$, taking logarithms yields
 =\log\left(\prod_{j=1}^{J}z_j\right)=\sum_{j=1}^{J}\log z_j.
 ```
 
-The final no-event interval through the observation cutoff is included. For numerical stability the dominant eigenvalue of $Q-D_j$ is extracted from the two-state matrix exponential and event factors are scaled in log space; the corresponding logarithmic scaling factors are added back to the log-likelihood. When retaining filtered states, the implementation normalizes the forward vector at each boundary. During objective-only evaluation it instead uses vectorized, order-preserving pairwise matrix products, rescaling each product and accumulating its log scale. Both evaluate the same mathematical likelihood. Rescaling limits underflow across long histories and observation gaps.
+**Numerical stability:**
 
-Filtered probabilities differ from smoothed probabilities, which would use later observations to infer an earlier state. The implementation retains filtered probabilities, including the state distribution at the observation cutoff; it does not implement smoothing or a Viterbi state path.
+- Include the final no-event interval through the cutoff.
+- Extract the dominant eigenvalue of $Q-D_j$ from two-state exponentials; scale emissions in log space and restore all log scaling factors.
+- Diagnostics: normalize forward probabilities at each boundary.
+- Objective only: use scaled, order-preserving pairwise matrix products and accumulate log scales.
+
+Both methods compute the same likelihood; scaling limits underflow over long histories and gaps.
+
+Set log mark probabilities to zero (emission factors one) and repeat filtering for temporal likelihood. This marginalizes marks at joint estimates; it is not a separately maximized temporal likelihood.
+
+Retain filtered state probabilities, including the cutoff distribution. Smoothing uses later observations to infer earlier states; neither smoothing nor Viterbi paths are implemented.
 
 ### Parameter estimation and mark regularization
 
@@ -517,27 +642,38 @@ With historical counts $n_s$ and exposure $T_s$, use $\widetilde\mu_s=n_s/T_s$ a
 \mu_s=\widetilde\mu_s e^{\xi_s},\qquad c_1=e^\delta,\qquad q_{01}=e^{u_{01}},\quad q_{10}=e^{u_{10}}.
 ```
 
-Subjects without events retain zero intensity in both states. The mark distributions are parameterized by state-specific softmax logits with one reference logit fixed to zero. If $a_{k,m}$ is a logit,
+Optimize $S(K-1)$ baseline logits and $K-1$ shared-effect logits. `scipy.special.log_softmax` along the severity axis avoids unstable explicit exponentiation and logarithms.
+
+Let $n_{s,m}=\sum_j n_{j,s,m}$ be the historical mark count for subject $s$ and severity $m$. The subject-specific smoothed empirical reference is
 
 ```math
-f_k(m)=\frac{e^{a_{k,m}}}{\sum_{m'}e^{a_{k,m'}}}.
-```
-
-Sparse data can otherwise cause state-specific mark probabilities to collapse toward zero. Let $n_m=\sum_j n_{j,m}$ be the pooled historical mark count. Define the smoothed empirical reference distribution
-
-```math
-f_{\mathrm{ref}}(m)=\frac{n_m+0.5}{\sum_{m'}n_{m'}+0.5|\mathcal M|}.
+f_{\mathrm{ref},s}(m)=\frac{n_{s,m}+0.5}{n_s+0.5K}.
 ```
 
 The optimized objective is
 
 ```math
-\mathcal L=-\ell(\theta)-\rho_m\sum_{k=0}^{1}\sum_m f_{\mathrm{ref}}(m)\log f_k(m).
+\mathcal J=-\ell(\theta)-\frac{\rho_m}{S}\sum_{k=0}^{1}\sum_s\sum_m f_{\mathrm{ref},s}(m)\log f_{s,k}(m).
 ```
 
-Up to an additive constant, the penalty is $\rho_m\sum_k D_{\mathrm{KL}}(f_{\mathrm{ref}}\|f_k)$. It shrinks both state mark distributions toward the pooled empirical distribution. The default $\rho_m=10$ is provisional and uses the training data to establish the reference; it is an empirical regularization choice, not a prior specified independently of the observations. No regularization of transition rates or intensity contrast is imposed beyond numerical bounds.
+The penalty equals $(\rho_m/S)\sum_{k,s}D_{\mathrm{KL}}(f_{\mathrm{ref},s}\|f_{s,k})$ up to a constant. It shrinks both states toward their subject's reference.
 
-For $S_+$ subjects with positive counts and eleven score categories, the parameter vector has $S_++3+20$ entries. L-BFGS-B with numerical gradients uses three initializations varying state contrast, durations and mark-logit tilts. Retain the best converged finite solution. Bounds are $\xi_s\in[-30,20]$, $\delta\in[0,\log1000]$, $q_{01},q_{10}\in[1/8760,1]$ per hour, and free mark logits in $[-20,20]$. These limits are numerical modelling choices, not universal constraints. In particular, the transition bounds restrict mean holding times to between one hour and one year; estimates at bounds and weakly distinguished regimes require sensitivity analysis.
+- Average across subjects to control overall penalty scale, not to guarantee equal effective shrinkage across sample sizes.
+- Default $\rho_m=10$ is empirical; construct references from training data only.
+- Transition rates and intensity contrast are bounded, not penalized.
+
+Initialize baseline logits at smoothed reference log odds, minus $dv_m$; initialize shared effects at $2dv_m$. Here $v_m$ is a linear tilt across ordered categories, centered at `inf`, and $d$ is its initial direction. The two states start on opposite sides of the reference; these are not fitted constraints.
+
+L-BFGS-B optimizes $S+3+(S+1)(K-1)$ coordinates with numerical gradients and three starts varying contrast, holding times and mark tilt. Retain the best converged finite solution.
+
+| Parameter | Bounds |
+|---|---|
+| $\xi_s$ | $[-30,20]$ |
+| $\delta$ | $[0,\log1000]$ |
+| $q_{01},q_{10}$ | $[1/8760,1]$ per hour |
+| Free severity logits | $[-20,20]$ |
+
+These numerical choices limit holding times to one hour–one year. Inspect active bounds and weakly distinguished regimes.
 
 ### Forecast state distribution and expected intensity
 
@@ -547,7 +683,7 @@ Let $t_0$ be the historical cutoff and $p_0$ its filtered state distribution. A 
 p_a=p_0e^{Q(a-t_0)}.
 ```
 
-This uses ordinary Markov propagation, not no-event survival, because occurrences between the historical cutoff and forecast start are unobserved, not assumed absent. The state process is exogenous to event arrivals; simulating events during the gap is unnecessary. Forecasts assume continuous availability of all subjects. A forecast beginning before $t_0$ is rejected to prevent future-information leakage.
+Propagate by the ordinary Markov transition matrix: gap events are unknown, not assumed absent. The exogenous state evolves without simulating gap occurrences. Forecasts assume continuous presence and reject starts before the cutoff.
 
 The expected subject-specific intensity is
 
@@ -573,13 +709,13 @@ Marginally, the count law is a mixed Poisson distribution. A matrix probability-
 \qquad D=\mathrm{diag}(r_0,r_1).
 ```
 
-The initial implementation estimates the count PMFs by Monte Carlo rather than extracting coefficients of this generating function. For each independent simulation, draw the initial state from $p_a$, then alternate between states with exponential holding times. The state and remaining holding time are carried across hourly boundaries. Given the total high-state residence time $H_j$ in interval $j$ of duration $\Delta_j$, sample
+Estimate count PMFs by Monte Carlo rather than extracting generating-function coefficients. Draw the initial state from $p_a$, alternate exponential holding times, and carry state and remaining holding time across hourly boundaries. For high-state residence $H_j$ during interval $\Delta_j$, sample
 
 ```math
 K_j\mid H_j\sim\mathrm{Poisson}(r_0\Delta_j+(r_1-r_0)H_j).
 ```
 
-Counts are conditionally independent between intervals given the simulated latent path. They are generally dependent marginally. The total and hourly PMFs use the same 10,000 default paths, with seed 7 and the shared simulation-based probability support. The mean count satisfies $\mathbb E[K]=\mathbb E[\Lambda]$, and its variance is $\mathrm{Var}(K)=\mathbb E[\Lambda]+\mathrm{Var}(\Lambda)$; extra-Poisson variance arises from the random integrated intensity $\Lambda$.
+Counts are conditionally independent given the latent path, but generally dependent marginally. Total and hourly PMFs share 10,000 default paths, seed 7 and common support. For integrated intensity $\Lambda$, $\mathbb E[K]=\mathbb E[\Lambda]$ and $\mathrm{Var}(K)=\mathbb E[\Lambda]+\mathrm{Var}(\Lambda)$; the latter term is extra-Poisson variance.
 
 ### Next-event CDF and joint mark forecast
 
@@ -607,18 +743,23 @@ e^{u\begin{pmatrix}A&D\\0&0\end{pmatrix}}
 The joint subject–severity distribution conditional on an occurrence within the forecast horizon is
 
 ```math
-P(S=s,M=m\mid N(b)-N(a)>0)
-=\frac{\sum_k w_k(b-a)\frac{\mu_sc_k}{r_k}f_k(m)}{\sum_k w_k(b-a)}.
+P(S=s,M=m\mid N(b)-N(a)\gt 0)
+=\frac{\sum_k w_k(b-a)\frac{\mu_sc_k}{r_k}f_{s,k}(m)}{\sum_k w_k(b-a)}.
 ```
 
-With the shared high-state multiplier, the subject proportions $\mu_sc_k/r_k$ are identical across states; the next-event severity distribution still depends on the first-event state mixture. The state mixture is arrival-weighted, not simply the probability of being in each state at the forecast origin. A conditional mark distribution is undefined when the probability of an occurrence is zero.
+Shared intensity multipliers make $\mu_sc_k/r_k$ state-invariant. Severity depends on subject and the arrival-weighted first-event state mixture, not merely the state probabilities at the origin. Conditional marks are undefined if event probability is zero.
 
 ### Model limitations and diagnostics
 
-The model estimates a shared environmental regime only in the sense that a common latent process drives all supplied subjects. It does not demonstrate that an environmental factor caused the observations. If environments are mixed in a single input, the fitted state is shared across those environments too. State-specific marks are pooled, and subject-specific severity differences may confound regime interpretation. Additional candidate specifications could allow subject-specific intensity contrasts or state-and-subject mark distributions, with appropriate regularization and sufficient data.
+A common latent regime covers all supplied subjects and environments; it does not establish environmental causation. Subject-specific baseline marks account for systematic severity differences. Individual state effects or intensity contrasts are alternative specifications requiring sufficient data and regularization.
 
-Inspect the fitted state intensities, transition rates, stationary state probabilities, expected holding times, state-dependent marks, filtered state probabilities, unpenalized marked log-likelihood and optimizer diagnostics. If the contrast approaches one and the mark distributions coincide, the regimes become unidentified and the temporal model reduces to homogeneous Poisson. If the contrast equals one but marks differ, the timing is Poisson but mark dependence can remain. Near-boundary or weakly identified solutions require sensitivity analysis, matched-likelihood comparisons and out-of-sample validation.
+**Diagnostics:** inspect state intensities, transitions, stationary and filtered probabilities, holding times, subject/state marks, unpenalized marked likelihood and optimizer diagnostics.
 
+- Equal intensities and equal marks across states for every subject: Poisson timing; transition rates unidentified.
+- Equal intensities but distinct marks: Poisson timing with possible mark dependence.
+- Weak identification or boundary estimates: sensitivity analysis, matched likelihoods and chronological validation.
+
+The marked MMPP likelihood is a standard hidden continuous-time Markov model construction. The shared multiplier, presence gating, tied-timestamp approximation and empirical mark penalty are the particular specification adopted here.
 
 ## 7. Calendar Markov-Modulated Poisson Process
 
@@ -637,7 +778,8 @@ C(t)=\exp(\beta_{d(t)}+\gamma_{h(t)}),\qquad c_0=1,\quad c_1=e^\delta.
 | $\beta_d,\gamma_h$ | dimensionless | Shared weekday and hourly log-intensity coefficients |
 | $\delta$ | dimensionless | Log high-to-low intensity ratio |
 | $q_{01},q_{10}$ | 1/hour | Latent-state transition rates |
-| $f_k(m)$ | probability | State-specific mark distribution, pooled across subjects |
+| $a_{s,m},b_m$ | dimensionless | Subject-specific baseline logits and shared state effect |
+| $f_{s,k}(m)$ | probability | Subject- and state-conditional mark distribution |
 | $\rho,\rho_m$ | dimensionless | Calendar and mark regularization strengths |
 
 The calendar factor is shared across subjects and states. The transition generator $Q$ is time-homogeneous; calendar effects do not directly alter state transitions. The same latent chain is shared across all subjects in a fit. There is no event-triggered excitation.
@@ -654,7 +796,7 @@ B_j=e^{(Q-D_j)\Delta_j}.
 At the right endpoint $v_j$, the event factor uses the calendar value at the event timestamp, not the calendar factor of the preceding interval:
 
 ```math
-w_{j,k}=\prod_s[\mu_s C(v_j)c_k]^{n_{j,s}}\prod_m f_k(m)^{n_{j,m}},\qquad W_j=\mathrm{diag}(w_{j,0},w_{j,1}).
+w_{j,k}=\prod_s[\mu_s C(v_j)c_k]^{n_{j,s}}\prod_s\prod_m f_{s,k}(m)^{n_{j,s,m}},\qquad W_j=\mathrm{diag}(w_{j,0},w_{j,1}).
 ```
 
 The forward recursion and normalized likelihood are identical to those of MMPP with these piecewise matrices:
@@ -664,37 +806,56 @@ The forward recursion and normalized likelihood are identical to those of MMPP w
 p_j=\widetilde p_j/z_j,\quad \ell=\sum_j\log z_j.
 ```
 
-Initialize the state distribution at the first observation boundary to the stationary distribution. In intervals where all subjects are absent, $D_j=0$; state evolution continues. Tied event times retain their multiplicities under the same grouped-timestamp approximation as MMPP.
+Initialize the state distribution at the first observation boundary to the stationary distribution. In intervals where all subjects are non-present, $D_j=0$; state evolution continues. Tied event times retain their multiplicities and joint subject–severity counts under the same grouped-timestamp approximation as MMPP.
+
+#### Weekly survival-product compression
+
+The expanded hourly representation defines the likelihood, but estimation need not materialize every hour. For each distinct presence pattern $P$, construct the 168 hourly survival matrices
+
+```math
+B_{P,h}=\exp\left(Q-\mathrm{diag}(r_{P,h,0},r_{P,h,1})\right),\qquad r_{P,h,k}=C_h\sum_s P_s\mu_s c_k,
+```
+
+**Weekly compression algorithm:**
+
+1. Index the 168 weekly hour slots by $h$; each survival matrix uses $C_h$ and a one-hour interval.
+2. Cache chronological products in a 256-leaf segment tree, padding with identities.
+3. Split fixed-presence event-free spans into partial hours, within-week ranges and aligned whole weeks.
+4. Reuse ordered range products; exponentiate repeated weeks by squaring.
+5. Rescale products and retain log normalizations. With no subjects present, propagate directly by $e^{Q\Delta}$.
+
+Attach emissions only at original event/presence boundaries, using actual calendar slots and joint subject–severity counts. Compression is exact up to rounding: no event aggregation or matrix commutativity assumption. Expand hourly history once after fitting for state diagnostics.
 
 ### Joint parameter estimation
 
-All active subject baselines, 31 calendar coefficients, state contrast, two transition rates, and two state-dependent mark distributions are estimated jointly. With $S_+$ active subjects and $K=11$ score categories, there are $S_++31+1+2+2(K-1)=S_++54$ numerical optimization coordinates. Calendar coefficients have additive shift redundancies without constraints or regularization; the nominal coordinate count is not an effective degrees-of-freedom estimate. Subjects without observed events retain zero fitted rates.
+Jointly estimate subject baselines, 31 calendar coefficients, state contrast, two transitions, baseline severity logits and shared state effects. Two calendar shifts are redundant in the unpenalized likelihood; distinguish optimization dimensions from nominal counts.
 
 #### Parameter vector and dimensionality
 
-The two Markov-modulated models use the same temporal and mark parameterization. Calendar MMPP appends the 31 calendar coefficients to the homogeneous MMPP optimization vector. For $S_+$ active subjects and $K$ score categories:
+Calendar MMPP appends the 31 calendar coefficients to the homogeneous MMPP parameter vector:
 
 ```math
-\theta_{\mathrm{MMPP}}=(\boldsymbol\xi,\delta,u_{01},u_{10},\mathbf a_0,\mathbf a_1),
-\qquad
+\theta_{\mathrm{MMPP}}=(\boldsymbol\xi,\delta,u_{01},u_{10},\mathbf a_1,\ldots,\mathbf a_S,\mathbf b),\qquad
 \theta_{\mathrm{Calendar\ MMPP}}=(\theta_{\mathrm{MMPP}},\boldsymbol\beta,\boldsymbol\gamma).
 ```
 
-Each $\mathbf a_k$ contains $K-1$ free mark logits. The final category (`inf` in the current score ordering) is the reference with logit fixed to zero. This removes the invariance of softmax under addition of the same constant to every logit in a state. The contrast $c_1$ and the generator $Q$ are derived from the optimized coordinates, not additional free parameters.
+Each $\mathbf a_s$ and $\mathbf b$ has $K-1$ free logits. Contrast, generator, stationarity, normalized mark and state probabilities, and holding times are derived, not extra coordinates.
 
-| Parameter group | Optimization coordinates | MMPP | Calendar MMPP | MMPP ($S_+=5,K=11$) | Calendar MMPP ($S_+=5,K=11$) |
-|---|---|---:|---:|---:|---:|
-| Subject baseline intensities | Log-baseline multipliers $\xi_s$ | $S_+$ | $S_+$ | 5 | 5 |
-| Weekday effects | $\beta_0,\ldots,\beta_6$ | 0 | 7 | 0 | 7 |
-| Hourly effects | $\gamma_0,\ldots,\gamma_{23}$ | 0 | 24 | 0 | 24 |
-| State intensity contrast | $\delta=\log c_1$ | 1 | 1 | 1 | 1 |
-| Transition rates | $u_{01}=\log q_{01},\ u_{10}=\log q_{10}$ | 2 | 2 | 2 | 2 |
-| Mark distribution logits | $a_{k,m}$, excluding reference in each state | $2(K-1)$ | $2(K-1)$ | 20 | 20 |
-| **Total** | | **$S_++3+2(K-1)$** | **$S_++34+2(K-1)$** | **28** | **59** |
+| Parameter group | MMPP | Calendar MMPP | MMPP ($S=5,K=11$) | Calendar MMPP ($S=5,K=11$) |
+|---|---:|---:|---:|---:|
+| Subject baseline intensities | $S$ | $S$ | 5 | 5 |
+| Weekday effects | 0 | 7 | 0 | 7 |
+| Hourly effects | 0 | 24 | 0 | 24 |
+| State intensity contrast | 1 | 1 | 1 | 1 |
+| Transition rates | 2 | 2 | 2 | 2 |
+| Baseline severity logits | $S(K-1)$ | $S(K-1)$ | 50 | 50 |
+| Shared state severity effect | $K-1$ | $K-1$ | 10 | 10 |
+| **Optimization dimensions** | **$S+3+(S+1)(K-1)$** | **$S+34+(S+1)(K-1)$** | **68** | **99** |
+| Nominal joint parameters | $S+3+(S+1)(K-1)$ | $S+32+(S+1)(K-1)$ | 68 | 97 |
 
-These counts refer to the numerical optimizer, not effective statistical degrees of freedom. The calendar baseline has two additive shift redundancies in the unpenalized likelihood, resolved in the present parameterization by positive L2 regularization (subject to bounds). The stationary distribution, high-state multiplier, expected holding times, state probabilities and normalized mark probabilities are derived quantities. The calendar and mark regularization strengths, simulation count and random seed are fixed hyperparameters or computational settings and are not optimized coordinates.
+Positive L2 regularization resolves calendar shift redundancies subject to bounds. Nominal counts are not effective degrees of freedom. Penalty strengths, simulation count and seed are fixed settings.
 
-With five active subjects and eleven score categories, forward finite differences require 29 objective evaluations per full MMPP gradient or 60 per full Calendar MMPP gradient under ordinary interior evaluation. Calendar MMPP also has a longer observation schedule because it partitions history at calendar-hour boundaries.
+With five subjects and eleven categories, finite differences require roughly 69 evaluations per MMPP gradient and 100 per Calendar MMPP gradient, including the unperturbed value. Weekly compression avoids repeated hourly expansion.
 
 #### Penalized objective
 
@@ -703,10 +864,10 @@ The objective is
 ```math
 \mathcal J(\theta)=-\ell(\theta)
 +\frac{\rho}{2}\left(\|\boldsymbol\beta\|^2+\|\boldsymbol\gamma\|^2\right)
--\rho_m\sum_k\sum_m f_{\rm ref}(m)\log f_k(m).
+-\frac{\rho_m}{S}\sum_{k,s,m} f_{\mathrm{ref},s}(m)\log f_{s,k}(m).
 ```
 
-The final term is equivalent to a KL-divergence penalty up to a parameter-independent constant. The implementation uses provisional defaults $\rho=1$, $\rho_m=10$, the same smoothed empirical mark reference and state parameterization as MMPP, box-constrained L-BFGS-B with numerical gradients, and multiple initializations. These defaults are not calibrated estimates. Inspect convergence and sensitivity to the penalties and parameter bounds.
+Defaults: $\rho=1$, $\rho_m=10$; the mark penalty is KL-equivalent up to a constant. Use MMPP subject-specific references, shared state effect, multi-start bounded L-BFGS-B and numerical gradients. Defaults are not calibrated; inspect convergence, penalty sensitivity and bounds.
 
 #### Computational cost and gradient evaluation
 
@@ -716,7 +877,12 @@ The likelihood for Calendar MMPP is the same chronological product introduced in
 \ell(\theta)=\log\left(\boldsymbol\pi(\theta)\prod_{j=1}^{J}e^{(Q(\theta)-D_j(\theta))\Delta_j}W_j(\theta)\,\mathbf1\right).
 ```
 
-Each objective evaluation constructs the interval-specific survival and emission matrices and evaluates their ordered product. For two states, the matrix exponential is evaluated using vectorized closed-form expressions rather than an independent generic matrix exponential per historical interval. The objective-only likelihood uses pairwise matrix multiplication with scaling. For a fixed state count, the number of matrix operations scales linearly in the number of historical boundaries $J$, even though pairwise reduction has logarithmic depth. Forward finite differences multiply this workload by approximately $p+1$ for a $p$-coordinate parameter vector. Calendar MMPP increases both $J$ and $p$ relative to MMPP.
+**Cost per objective evaluation:**
+
+- Compute survival and emission factors and their chronological product.
+- Use vectorized closed-form two-state exponentials and scaled pairwise products; expanded history requires $O(J)$ matrix operations at fixed state count (reduction depth $O(\log J)$).
+- Calendar MMPP reuses weekly products. Cost depends on distinct presence patterns, partial intervals and ordered range/week factors, rather than every expanded hour.
+- Forward differences multiply objective work by approximately $p+1$; the calendar model adds 31 optimization coordinates and calendar survival factors.
 
 A possible analytical-gradient approach differentiates the chronological product rather than reevaluating the complete likelihood for each parameter perturbation. Define $A_j=B_jW_j$, and the forward and backward products
 
@@ -741,7 +907,7 @@ This includes the derivative of the stationary initial distribution, which depen
 \partial_i B_j=\int_0^1 e^{(1-v)X_j}(\partial_i X_j)e^{vX_j}\,dv.
 ```
 
-An efficient implementation would reuse the forward and backward products, differentiate the two-state survival formulas and emission terms, account for parameter transformations and regularization, and preserve numerical scaling. This is a proposed optimization, not a feature of the current implementation. Analytical gradients should be checked against finite differences at feasible interior parameter values before being used for estimation.
+An analytical-gradient strategy can reuse forward/backward products, differentiate two-state survival and emission formulas, include parameter transformations and penalties, and preserve scaling. Current optimization uses finite differences. Validate analytical gradients against feasible interior finite differences before use.
 
 ### Forecasting
 
@@ -769,7 +935,7 @@ S(u_n)=p_a\left[\prod_{j=1}^{n}e^{(Q-D_j)\Delta_j}\right]\mathbf1,\qquad F(u_n)=
 
 Here $D_j=\mathrm{diag}(C_j\sum_s\mu_sc_k)$ assumes continuous future availability. Matrix products must retain chronological order: matrices for different calendar factors need not commute.
 
-Define $v_{j-1}=p_a\prod_{i<j}B_i$, the unnormalized surviving state distribution at the beginning of interval $j$. The unconditional next-event state masses are
+Define $v_{j-1}=p_a\prod_{i\lt j}B_i$, the unnormalized surviving state distribution at the beginning of interval $j$. The unconditional next-event state masses are
 
 ```math
 \mathbf w=\sum_j v_{j-1}\int_0^{\Delta_j}e^{(Q-D_j)t}D_j\,dt.
@@ -778,12 +944,15 @@ Define $v_{j-1}=p_a\prod_{i<j}B_i$, the unnormalized surviving state distributio
 Compute each integral via the augmented matrix exponential described for MMPP. Their total mass is $1-S(b)$. Because the calendar and state multipliers are shared across subjects, the joint conditional mark forecast is
 
 ```math
-P(S=s,M=m\mid N(b)-N(a)>0)=\frac{\mu_s}{\sum_r\mu_r}\frac{\sum_k w_kf_k(m)}{\sum_kw_k}.
+P(S=s,M=m\mid N(b)-N(a)\gt 0)=\frac{\mu_s}{\sum_r\mu_r}\frac{\sum_k w_k f_{s,k}(m)}{\sum_kw_k}.
 ```
 
 ### Model relationships and limitations
 
-Setting all calendar coefficients to zero recovers MMPP. Setting $c_1=1$ recovers Calendar Poisson timing, although distinct state-dependent mark distributions may still produce mark dependence. When both state intensities and marks coincide, transition rates are unidentified. Calendar MMPP separates predictable time variation from residual shared latent regimes, but the mechanisms may remain difficult to distinguish on sparse histories. Calendar-dependent transition rates and state-specific calendar patterns are alternative specifications, not included here.
+- Zero calendar coefficients recover MMPP.
+- $c_1=1$ recovers Calendar Poisson timing; distinct state-dependent marks may retain dependence.
+- Coincident state intensities and marks leave transitions unidentified.
+- Sparse histories may confound calendar and latent effects. Calendar-dependent transitions and state-specific calendar effects are alternative specifications.
 
 ## 8. Common Forecast Quantities
 
@@ -810,19 +979,19 @@ The same formula applies separately to each hourly interval. The count support i
 
 ### Hawkes count distributions by Monte Carlo
 
-Future Hawkes counts are not generally Poisson; future occurrences themselves generate excitation and dependent increments. Simulate the immigrant and offspring generations under the fitted model using continuous event times. For Calendar Hawkes, the immigrant count over each interval is Poisson with integrated baseline mean, and its timestamps are conditionally uniform inside that interval. A child of an occurrence at $v$ has offspring count over the remaining horizon $H-v$ distributed as Poisson with mean
+Hawkes counts are generally not Poisson: future events generate offspring and dependent increments. Simulate immigrants and descendants at continuous times. Calendar Hawkes immigrants have Poisson counts with integrated baseline means and conditionally uniform times within constant-baseline intervals. For a subject-$s$ event at $v$, its offspring count over the remaining horizon $H-v$ is Poisson with mean
 
 ```math
-\eta(1-e^{-\kappa(H-v)}).
+\eta_s(1-e^{-\kappa(H-v)}).
 ```
 
 Conditional offspring delays are truncated exponential. At cutoff $t_0$, residual excitation is
 
 ```math
-q_s(t_0)=\alpha\sum_{i:s_i=s}e^{-\kappa(t_0-t_i)}.
+q_s(t_0)=\alpha_s\sum_{i:s_i=s}e^{-\kappa(t_0-t_i)}.
 ```
 
-This generates first-generation descendants with mean $q_s(t_0)(1-e^{-\kappa(H-t_0)})/\kappa$ over a horizon ending at $H$. All future descendants are simulated recursively. When $a>t_0$, simulation includes the intervening gap; events during the gap influence excitation at $a$ but do not count toward the forecast horizon. If $a<t_0$, the Hawkes implementation rejects the forecast to avoid using future observations.
+Residual excitation generates first-generation descendants with mean $q_s(t_0)(1-e^{-\kappa(H-t_0)})/\kappa$. Simulate all further descendants recursively. For $a\gt t_0$, include gap events in excitation at $a$, but not forecast counts. Reject $a\lt t_0$ to avoid leakage.
 
 With $M$ independent simulations and total counts $K_j$,
 
@@ -830,7 +999,7 @@ With $M$ independent simulations and total counts $K_j$,
 \widehat p(k)=\frac1M\sum_{j=1}^M\mathbf1_{\{K_j=k\}}.
 ```
 
-Hourly distributions use the same simulation paths and common count support. The default is 10,000 simulations with seed 7, also used by MMPP. A simulated probability of zero means no sampled paths realized the event, not necessarily impossibility. For an estimated probability, Monte Carlo standard error is approximately $\sqrt{p(1-p)/M}$. Rare-event probabilities may require more paths. Simulation precision does not capture estimation uncertainty. Cumulative count quantiles and selected paths can be useful diagnostics, but are not current forecast outputs.
+Hourly and total PMFs share paths and count support (10,000 simulations, seed 7, also used by MMPP). Zero sampled probability is not impossibility; rare events may need more paths. Monte Carlo error is approximately $\sqrt{p(1-p)/M}$, excluding parameter uncertainty. Path and count-quantile diagnostics are not forecast outputs.
 
 ### Hawkes next-occurrence CDF and subject probabilities
 
@@ -855,64 +1024,63 @@ The unconditional probability that the first forecast occurrence is associated w
 w_s=\int_0^{b-a}\mathbb E\left[S(u\mid\mathbf q)\lambda_s^{(0)}(a+u)\mid\mathcal H_{t_0}\right]du.
 ```
 
-Numerical quadrature integrates each constant-baseline interval; survival weights carry across intervals without renormalization. The sum $\sum_s w_s$ equals $F(b)$, up to numerical error. The conditional subject probability is $w_s/F(b)$ when $F(b)>0$.
+Numerical quadrature integrates each constant-baseline interval; survival weights carry across intervals without renormalization. The sum $\sum_s w_s$ equals $F(b)$, up to numerical error. The conditional subject probability is $w_s/F(b)$ when $F(b)\gt 0$.
 
 ### Expected Hawkes intensity
 
 Let $Q_s(u)=\mathbb E[q_s(t_0+u)\mid\mathcal H_{t_0}]$, with $q_s$ the excitation component. Then
 
 ```math
-\frac{dQ_s}{du}=-(\kappa-\alpha)Q_s+\alpha b_s(t_0+u).
+\frac{dQ_s}{du}=-(\kappa-\alpha_s)Q_s+\alpha_s b_s(t_0+u).
 ```
 
-For constant baseline on an interval of length $\Delta$, define $\delta=\kappa-\alpha>0$. The exact update is
+For constant baseline on an interval of length $\Delta$, define $\delta_s=\kappa-\alpha_s\gt 0$. The exact update is
 
 ```math
-Q_s(u+\Delta)=Q_s(u)e^{-\delta\Delta}
-+\frac{\alpha b_s(t_0+u)}{\delta}(1-e^{-\delta\Delta}).
+Q_s(u+\Delta)=Q_s(u)e^{-\delta_s\Delta}
++\frac{\alpha_s b_s(t_0+u)}{\delta_s}(1-e^{-\delta_s\Delta}).
 ```
 
-Forecast intensity is $b_s(t)+Q_s(t-t_0)$. For homogeneous Hawkes this is equivalently
+Expected excitation relaxes at $\delta_s=\kappa(1-\eta_s)$, with half-life $\log 2/\delta_s$, distinct from shared kernel half-life $\log 2/\kappa$. Forecast intensity is $b_s(t)+Q_s(t-t_0)$. For homogeneous Hawkes:
 
 ```math
 \mathbb E[\lambda_s(t_0+u)\mid\mathcal H_{t_0}]
-=\frac{\mu_s}{1-\eta}+\left(\lambda_s(t_0^+)-\frac{\mu_s}{1-\eta}\right)e^{-\delta u}.
+=\frac{\mu_s}{1-\eta_s}+\left(\lambda_s(t_0^+)-\frac{\mu_s}{1-\eta_s}\right)e^{-\delta_s u}.
 ```
 
-Calendar Hawkes uses the interval recursion through calendar changes. Its expected intensity is generally not piecewise constant: it changes continuously within intervals and jumps when the baseline changes. Hourly samples do not capture the entire curve. A step plot is exact only for the deterministic piecewise-constant Calendar Poisson intensity, not for the complete Hawkes intensity curve.
+Calendar Hawkes recursively crosses calendar boundaries: expected intensity varies continuously within intervals and jumps at baseline changes. Hourly samples omit within-hour variation; step plots are exact only for deterministic piecewise-constant Calendar Poisson intensity.
 
 ### Independent marks and next-occurrence distribution
 
 Let $n_{s,m}$ be historical occurrence counts by subject and severity. The empirical conditional mark probabilities are
 
 ```math
-f_s(m)=\frac{n_{s,m}}{n_s},\qquad n_s>0.
+f_s(m)=\frac{n_{s,m}}{n_s},\qquad n_s\gt 0.
 ```
 
-Poisson and Hawkes timing models are mark-independent: previous severity does not alter future excitation or calendar intensity. MMPP uses the state-dependent mark distributions in Section 6 instead; marks inform latent-state inference without directly changing the state transition mechanism. Marks remain ordinal categories, including `inf`; no numerical arithmetic on this category is required. For an occurrence within the forecast horizon,
+Poisson and Hawkes timing is mark-independent. MMPP marks instead inform latent-state inference without changing transition rates (Section 6). Treat scores as ordinal categories, including `inf`, not numerical infinity. Conditional on a forecast occurrence:
 
 ```math
-P(S=s,M=m\mid N(b)-N(a)>0)=\frac{w_s}{\sum_r w_r}f_s(m).
+P(S=s,M=m\mid N(b)-N(a)\gt 0)=\frac{w_s}{\sum_r w_r}f_s(m).
 ```
 
-For both Poisson models with shared calendar effects and continuous future availability, $w_s/\sum_r w_r=\mu_s/\sum_r\mu_r$. For Hawkes, use the first-event subject masses above. If the event probability is zero, the conditional mark distribution is undefined. Subjects without historical events have no estimated empirical mark distribution and receive zero subject mass under the current self-excitation model.
+For both Poisson models with shared calendar effects and continuous future availability, $w_s/\sum_r w_r=\mu_s/\sum_r\mu_r$. For Hawkes, use the first-event subject masses above. If the event probability is zero, the conditional mark distribution is undefined. Subjects without historical events are excluded from the fitted population.
 
 ## 9. Excitation Scope and Alternative Specifications
 
-The implemented Hawkes models use a diagonal excitation matrix with identical diagonal kernels. Shared parameters and shared histories are distinct assumptions. A general multivariate Hawkes intensity is
+The implemented Hawkes models use a diagonal excitation matrix with subject-specific amplitudes and a common decay rate: $G_{ss}=\eta_s$ and $G_{sr}=0$ for $s\ne r$. The spectral radius is $\max_s\eta_s\lt1$. Shared parameters and shared histories are distinct assumptions. A general multivariate Hawkes intensity is
 
 ```math
-\lambda_s(t)=b_s(t)+
-\sum_r\sum_{i:s_i=r,t_i\lt t}
-\alpha_{sr}e^{-\kappa_{sr}(t-t_i)}.
+\lambda_s(t)=b_s(t)+\sum_r\sum_{i:s_i=r,t_i\lt t}\alpha_{sr}e^{-\kappa_{sr}(t-t_i)}.
 ```
 
-The integrated kernel matrix is $G_{sr}=\alpha_{sr}/\kappa_{sr}$. For the standard nonnegative linear model with constant baseline and continuous availability, stationarity requires the spectral radius $\varrho(G)<1$.
+The integrated kernel matrix is $G_{sr}=\alpha_{sr}/\kappa_{sr}$. For the standard nonnegative linear model with constant baseline and continuous availability, stationarity requires the spectral radius $\varrho(G)\lt 1$.
 
 | Candidate | Excitation structure | Status |
 |---|---|---|
-| Pooled self-excitation | $\alpha_{sr}=\alpha\mathbf1_{s=r}$; shared decay | Implemented |
-| Individual self-excitation | $\alpha_s$, optionally $\kappa_s$ | Proposed |
+| Pooled self-excitation | $\alpha_{sr}=\alpha\mathbf1_{s=r}$; shared decay | Restricted specification |
+| Individual self-excitation | $\alpha_{sr}=\alpha_s\mathbf1_{s=r}$; shared decay | Implemented |
+| Individual excitation and decay | $\alpha_s,\kappa_s$ | Alternative specification |
 | Structured environment-wide excitation | Distinct pooled self- and cross-amplitudes; common decay | Proposed |
 | Full multivariate Hawkes | Individual directed interaction kernels | Proposed |
 
@@ -922,7 +1090,7 @@ For a single environment with $S$ subjects, a parsimonious extension uses
 \alpha_{sr}=\begin{cases}\alpha_{\rm self},&s=r,\\\alpha_{\rm cross},&s\ne r.\end{cases}
 ```
 
-With common decay $\kappa$, stability requires $(\alpha_{\rm self}+(S-1)\alpha_{\rm cross})/\kappa<1$. A full matrix has $S^2$ amplitudes and potentially $S^2$ decays, motivating structured kernels, regularization or hierarchical partial pooling for sparse histories. Cross-excitation may represent predictive association rather than causation; common calendar patterns and unmeasured environmental states can also produce clustering. A separate model per environment is needed to interpret pooled parameters as environment-specific in the present schema.
+With common decay, stability requires $(\alpha_{\rm self}+(S-1)\alpha_{\rm cross})/\kappa\lt1$. A full matrix has $S^2$ amplitudes and potentially $S^2$ decays: structured kernels, regularization or partial pooling can address sparsity. Cross-excitation is predictive association, not causation; calendars and latent states may also induce clustering. Fit separate environments for environment-specific pooled parameters.
 
 ## 10. Model Relationships and Validation
 
@@ -935,7 +1103,18 @@ With common decay $\kappa$, stability requires $(\alpha_{\rm self}+(S-1)\alpha_{
 | MMPP | No | Shared latent-state dependence | Mixed Poisson conditional on random integrated intensity |
 | Calendar MMPP | Yes | Shared latent-state dependence | Mixed Poisson conditional on random integrated intensity |
 
-Setting excitation to zero gives the corresponding Poisson model; setting calendar coefficients to zero gives the corresponding non-calendar model. MMPP reduces to homogeneous Poisson timing when state intensities coincide. When both intensities and mark distributions coincide, transition rates are unidentified. Compare marked likelihoods only on equivalent observations and with consistent mark specifications; a marked MMPP likelihood is not directly comparable to an unmarked temporal likelihood. These nesting relationships do not justify naive likelihood-ratio tests: the excitation amplitude is on a boundary at zero and the decay parameter becomes unidentified. Calendar penalties must not be confused with unpenalized likelihood or raw parameter count in AIC/BIC. Use chronological evaluation with matched exposure and forecast information, predictive likelihood, binary event calibration, and appropriate count and mark scoring rules. Investigate optimizer convergence, parameter boundaries, sensitivity to the regularization coefficient and simulation error. The observation scheme, tied-event approximation and assumed presence must remain consistent across comparisons.
+**Model relationships:**
+
+- Zero excitation: corresponding Poisson model; zero calendar coefficients: non-calendar model.
+- Coincident state intensities: Poisson timing. If marks also coincide for every subject, transitions are unidentified.
+- Nesting does not justify naive likelihood-ratio tests: zero excitation is a boundary, with shared decay unidentified.
+
+**Comparison requirements:**
+
+- Compare like-for-like marked or temporal likelihoods on identical observations; distinguish penalties, unpenalized likelihood and nominal parameter counts.
+- Use chronological validation with matched exposure and information: predictive likelihood, binary calibration, count and mark scores.
+- Inspect convergence, parameter boundaries, regularization sensitivity and simulation error.
+- Keep observation scheme, tied-event approximation and presence assumptions consistent.
 
 ### References
 

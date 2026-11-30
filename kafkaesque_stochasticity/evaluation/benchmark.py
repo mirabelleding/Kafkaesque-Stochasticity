@@ -58,7 +58,6 @@ def benchmark_models(
                 "iterations": result.nit,
                 "objective_evaluations": result.nfev,
                 "gradient_evaluations": result.njev,
-                "converged": result.success,
                 "message": str(result.message),
             } if result is not None else {}),
         }

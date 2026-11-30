@@ -64,7 +64,7 @@ def history_data(
 
 def integrated_decay(
     duration: float | np.ndarray,
-    beta: float,
+    beta: float | np.ndarray,
 ) -> float | np.ndarray:
     return -np.expm1(-beta * duration) / beta
 
@@ -100,11 +100,11 @@ def history_terms(
 
 def initial_excitation(
     histories: Sequence[History],
-    alpha: float,
+    alpha: np.ndarray,
     beta: float,
 ) -> np.ndarray:
-    return np.array([
-        alpha * np.exp(beta * history.events).sum()
+    return alpha * np.array([
+        np.exp(beta * history.events).sum()
         for history in histories
     ])
 
@@ -248,7 +248,7 @@ def simulate_piecewise_events(
 def forecast_samples(
     schedule: ForecastSchedule,
     initial: np.ndarray,
-    alpha: float,
+    alpha: np.ndarray,
     beta: float,
     simulations: int,
     rng: np.random.Generator,
@@ -272,7 +272,7 @@ def forecast_samples(
         paths, events = simulate_piecewise_events(
             edges,
             rates[:, i],
-            alpha,
+            alpha[i],
             beta,
             state,
             simulations,
@@ -285,7 +285,7 @@ def forecast_samples(
         np.add.at(
             excitation[:, i],
             paths[past],
-            alpha * np.exp(-beta * (gap - events[past])),
+            alpha[i] * np.exp(-beta * (gap - events[past])),
         )
 
         indices = np.searchsorted(
@@ -430,7 +430,7 @@ def expected_excitation(
     edges: np.ndarray,
     rates: np.ndarray,
     initial: np.ndarray,
-    alpha: float,
+    alpha: np.ndarray,
     beta: float,
 ) -> np.ndarray:
     state = np.empty((len(edges), len(initial)))

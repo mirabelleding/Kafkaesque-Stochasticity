@@ -16,6 +16,7 @@ from .common.calendar import (
     hourly_intervals,
     interval_durations,
 )
+from .common.optimization import optimization_options, select_result
 
 
 class CalendarMMPPProcess(StochasticProcess):
@@ -43,16 +44,17 @@ class CalendarMMPPProcess(StochasticProcess):
         baseline = totals / exposure
 
         mark_counts = history.mark_counts.sum(axis=0) + 0.5
-        reference = mark_counts / mark_counts.sum()
-        logits = np.log(reference[:-1] / reference[-1])
-        tilt = np.linspace(-1, 1, len(reference))
+        reference = mark_counts / mark_counts.sum(axis=1, keepdims=True)
+        logits = np.log(reference[:, :-1] / reference[:, -1:])
+        mark_dimensions = (len(baseline) + 1) * (len(self._scores) - 1)
+        tilt = np.linspace(-1, 1, len(self._scores))
         tilt = tilt[:-1] - tilt[-1]
 
         bounds = [
-            *[(-30, 20)] * 	len(baseline),
+            *[(-30, 20)] * len(baseline),
             (0, np.log(1000)),
             *[(np.log(1 / 8760), np.log(1.0))] * 2,
-            *[(-20, 20)] * (2 * (len(reference) - 1)),
+            *[(-20, 20)] * mark_dimensions,
             *[(-10, 10)] * 31,
         ]
 
@@ -63,14 +65,14 @@ class CalendarMMPPProcess(StochasticProcess):
                     np.zeros_like(baseline),
                     np.log(contrast),
                     np.log([1 / low_duration, 1 / high_duration]),
-                    logits - direction * tilt,
-                    logits + direction * tilt,
+                    (logits - direction * tilt).ravel(),
+                    2 * direction * tilt,
                     np.zeros(31),  # 7 weekday coefficients + 24 hourly coefficients
                 ],
                 args=(plan, baseline, reference),
                 method="L-BFGS-B",
                 bounds=bounds,
-                options={"maxiter": 500, "ftol": 1e-9},
+                options=optimization_options(len(bounds)),
             )
             for contrast, low_duration, high_duration, direction in (
                 (4, 168, 24, 0.5),
@@ -79,15 +81,7 @@ class CalendarMMPPProcess(StochasticProcess):
             )
         ]
 
-        converged = [
-            result for result in results
-            if result.success and np.isfinite(result.fun)
-        ]
-
-        if not converged:
-            raise RuntimeError("Calendar MMPP parameter estimation failed to converge.")
-
-        result = min(converged, key=lambda r: r.fun)
+        result = select_result(results, self.name)
         self._optimization_result = result
 
         self._rates, self._transition_rates, log_marks, self._calendar = (
@@ -120,14 +114,12 @@ class CalendarMMPPProcess(StochasticProcess):
             event_factors=self._calendar[self._event_days, self._event_hours],
         )
 
-        self._temporal_log_likelihood, _ = (
-            _markov.filter_calendar_history(
-                plan,
-                self._rates,
-                self._transition_rates,
-                np.zeros_like(log_marks),
-                self._calendar,
-            )
+        self._temporal_log_likelihood, _ = _markov.filter_calendar_history(
+            plan,
+            self._rates,
+            self._transition_rates,
+            np.zeros_like(log_marks),
+            self._calendar,
         )
 
         self._filtered_states = xr.DataArray(
@@ -171,7 +163,7 @@ class CalendarMMPPProcess(StochasticProcess):
 
         return float(
             -likelihood
-            - self.mark_regularization * (log_marks @ reference).sum()
+            - self.mark_regularization * (log_marks * reference).sum() / len(reference)
             + self.regularization / 2 * (params[-31:] @ params[-31:])
         )
 
@@ -247,7 +239,9 @@ class CalendarMMPPProcess(StochasticProcess):
 
         subject_probabilities = self._rates / totals[:, None]
         probabilities = (
-            subject_probabilities.T @ (mass[:, None] * self._state_marks)
+            np.einsum(
+                "k,ks,ksm->sm", mass, subject_probabilities, self._state_marks,
+            )
         ) / mass.sum()
 
         return xr.DataArray(

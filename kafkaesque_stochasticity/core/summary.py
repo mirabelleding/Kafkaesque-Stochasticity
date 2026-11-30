@@ -107,13 +107,13 @@ def build_summary(process: StochasticProcess) -> Summary:
     n_temporal_parameters = (
         n_subjects
         + 29 * is_calendar
-        + 2 * is_hawkes
+        + (n_subjects + 1) * is_hawkes
         + 3 * is_markov
     )
 
     n_mark_parameters = (
         (len(KA_SCORE.categories) - 1)
-        * (2 if is_markov else n_subjects)
+        * (n_subjects + is_markov)
     )
 
     n_parameters = n_temporal_parameters + n_mark_parameters
@@ -179,10 +179,13 @@ def build_summary(process: StochasticProcess) -> Summary:
 
     if is_hawkes:
         sections["Excitation Parameters"] = {
+            "subject": subjects,
             "excitation_amplitude": process._alpha,
-            "decay_rate": process._beta,
+            "decay_rate": np.full(n_subjects, process._beta),
             "branching_ratio": process._eta,
-            "excitation_half_life_hours": np.log(2) / process._beta,
+            "excitation_half_life_hours": np.full(
+                n_subjects, np.log(2) / process._beta,
+            ),
             "expected_cluster_size": 1 / (1 - process._eta),
             "expected_descendants": (
                 process._eta / (1 - process._eta)
@@ -204,13 +207,16 @@ def build_summary(process: StochasticProcess) -> Summary:
                 "state_0": process._generator[:, 0],
                 "state_1": process._generator[:, 1],
             },
-
-            "Mark Distribution": {
-                "ka_score": process._scores,
-                "state_0": process._state_marks[0],
-                "state_1": process._state_marks[1],
-            },
         })
+
+        for state in range(2):
+            sections[f"Mark Distribution — State {state}"] = {
+                "ka_score": process._scores,
+                **{
+                    subject: process._state_marks[state, i]
+                    for i, subject in enumerate(subjects)
+                },
+            }
 
     else:
         marks = process._marks / process._marks.sum("ka_score")

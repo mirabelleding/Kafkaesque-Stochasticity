@@ -117,7 +117,7 @@ class Outputs:
             y=data["probability"],
             name="Occurrence Probability",
             mode="lines",
-            line_color="#81c8f8",
+            line_color="#B84886",
             line_width=3,
             hovertemplate="%{y:.4%}<extra>CDF</extra>",
         )
@@ -127,7 +127,7 @@ class Outputs:
             y=1 - data["probability"],
             name="Survival Probability",
             mode="lines",
-            line_color="#B84886",
+            line_color="#81c8f8",
             line_width=3,
             hovertemplate="%{y:.4%}<extra>Survival</extra>",
         )

@@ -86,6 +86,14 @@ The `process` argument accepts `"poisson"`, `"calendar_poisson"`,
 
 *`presence` is optional.*
 
+#### Model Summary
+
+```python
+model.summary()
+```
+
+Displays fitted parameters, likelihood statistics, information criteria, and optimization diagnostics.
+
 ### Forecasting
 
 ```python
@@ -113,6 +121,14 @@ forecasts.intensity
 | `mark_distribution` | `subject × ka_score` | Joint subject and Kafkaesque Absurdity Score distribution for the next occurrence, conditional on at least one occurrence within the forecast horizon. |
 | `intensity` | `time × subject` | Forecasted expected instantaneous occurrence intensity by subject. |
 
+
+#### Visualization
+
+```python
+forecasts.plot()
+```
+
+Displays graphs of forecast distributions and expected occurrence intensities.
 
 ## Stochastic Process Models
 
@@ -208,63 +224,52 @@ Calendar dependence allows occurrence rates to differ across days of week and ho
 
 ### Model 2 — Hawkes Process
 
-With `process="hawkes"`, a self-exciting Hawkes process has constant baseline intensity:
+With `process="hawkes"`, a self-exciting Hawkes process has a subject-specific constant baseline intensity:
 
 ```math
-\lambda(t\mid\mathcal H_t)
+\lambda_s(t\mid\mathcal H_t)
 =
-\mu+
-\sum_{t_i\lt t}
-\alpha e^{-\beta(t-t_i)}
+\mu_s+
+\sum_{t_i\lt t,\ s_i=s}
+\alpha_s e^{-\kappa(t-t_i)}
 ```
 
 **Parameters:**
-- $\mu$: Baseline intensity.
-- $\alpha$: Excitation amplitude.
-- $\beta$: Exponential decay rate.
+- $\mu_s$: Subject-specific baseline intensity.
+- $\alpha_s$: Subject-specific excitation amplitude.
+- $\kappa$: Shared exponential decay rate (`_beta` in the implementation).
+- $\eta_s=\alpha_s/\kappa$: Subject-specific branching ratio.
+
+The model estimates $\eta_s$ and $\kappa$, with $\alpha_s=\eta_s\kappa$ and $0\leq\eta_s\lt1$. Each subject has its own excitation history; occurrences do not excite other subjects' processes.
 
 **Properties:**
-- History-dependent intensity.
-- Event clustering through self-excitation.
-- The influence of previous occurrences decreases over time.
-- For the stationary, univariate exponential-kernel model, $\alpha/\beta\lt 1$ is the usual stability condition.
+- History-dependent intensity and event clustering through self-excitation.
+- Subject-specific excitation magnitude with a common kernel half-life $\log 2/\kappa$.
+- Subject-specific expected cluster size $1/(1-\eta_s)$ under continuous presence.
+- Subcritical excitation when every branching ratio is below one.
 
 With `process="calendar_hawkes"`, the baseline becomes time-dependent while the excitation mechanism remains unchanged:
 
 ```math
-\lambda(t\mid\mathcal H_t)
+\lambda_s(t\mid\mathcal H_t)
 =
-\mu(t)+
-\sum_{t_i\lt t}
-\alpha e^{-\beta(t-t_i)}
+\mu_s C(t)+
+\sum_{t_i\lt t,\ s_i=s}
+\alpha_s e^{-\kappa(t-t_i)}
 ```
 
-For example, the calendar-dependent baseline can be specified as:
+where
 
 ```math
-\mu(t)=
-\exp\left(
-\beta_0+
+C(t)=\exp\left(
 \beta_{\mathrm{day\_of\_week}(t)}+
 \beta_{\mathrm{hour}(t)}
-\right)
+\right).
 ```
 
-This allows comparisons between clustering explained by calendar effects and additional clustering associated with event history.
+Calendar coefficients are shared across subjects and affect only baseline intensity. This allows comparisons between clustering explained by calendar effects and additional clustering associated with event history.
 
-For a marked Hawkes process, the excitation amplitude may depend on an event's mark:
-
-```math
-\lambda(t\mid\mathcal H_t)
-=
-\mu(t)+
-\sum_{t_i\lt t}
-\alpha(m_i)e^{-\beta(t-t_i)}
-```
-
-The function $\alpha(m_i)$ allows an occurrence's `ka_score` to modify its subsequent excitation. The direction and magnitude of this relationship are estimated from historical data, rather than assuming that higher scores necessarily produce more events. An unmarked Hawkes model is the special case $\alpha(m_i)=\alpha$.
-
-A conditional score distribution $f_s(m\mid t,\mathcal H_t)$ is also needed to forecast the `ka_score` of future occurrences. **Mark-dependent excitation** and **forecasting future marks** are distinct, although they can be fitted together. A marked specification additionally requires appropriate stability conditions.
+**Marks:** Both Hawkes specifications estimate subject-specific severity distributions $f_s(m)$. Previous scores do not affect future excitation. Mark-dependent excitation, in which the kernel amplitude depends on the severity of a preceding occurrence, is a distinct alternative specification.
 
 ### Model 3 — Markov-Modulated Poisson Process (MMPP)
 
@@ -295,7 +300,7 @@ Where:
 - $Z(t)=1$: High-intensity state.
 - $\lambda_0$: Occurrence intensity in the low-intensity state.
 - $\lambda_1$: Occurrence intensity in the high-intensity state.
-- $\lambda_1\gt\lambda_0\geq0$.
+- $\lambda_1\geq\lambda_0\geq0$.
 
 The transition-rate matrix is:
 
@@ -344,10 +349,23 @@ P(D_1\gt t)=e^{-q_{10}t}
 **Hypothesis:** Observed clustering may arise from persistent shifts in latent intensity states rather than direct self-excitation between occurrences.
 
 ```math
-P(M_i=m\mid Z(t_i)=k)=f_k(m)
+P(M_i=m\mid s_i=s,Z(t_i)=k)=f_{s,k}(m).
 ```
 
-Observed `ka_score` values inform latent-state inference, while future scores are forecast using state-dependent distributions.
+The subject- and state-conditional severity probabilities use a softmax function with subject-specific baseline logits and a shared state effect:
+
+```math
+f_{s,k}(m)
+=
+\mathrm{softmax}_m(\mathbf a_s+k\mathbf b)
+=
+\frac{\exp(a_{s,m}+kb_m)}
+{\sum_{m'\in\mathcal M}\exp(a_{s,m'}+kb_{m'})}.
+```
+
+Here, $a_{s,m}$ represents the subject-specific baseline severity logit, and $b_m$ represents the shared high-state severity effect. The reference category (`inf`) has zero baseline and state-effect logits. For $S$ subjects and $K$ severity categories, the model estimates $(S+1)(K-1)$ independent mark parameters.
+
+The latent state is common to all subjects, but their severity distributions remain distinct. The common effect modifies relative odds rather than absolute probabilities. Observed `ka_score` values inform latent-state inference conditional on subject identity.
 
 With `process="mmpp"`, subject-specific occurrence intensity is
 modulated by a shared latent state:
@@ -381,9 +399,9 @@ The transition-rate matrix $Q$ remains time-homogeneous.
 This specification allows predictable calendar variation to be
 distinguished from persistent changes in latent intensity regimes.
 
-Both specifications estimate state-dependent `ka_score`
-distributions. Observed severity informs latent-state inference
-without directly triggering state transitions.
+Both specifications estimate subject- and state-dependent `ka_score`
+distributions with a shared severity effect. Observed severity informs
+latent-state inference without directly triggering state transitions.
 
 
 ## Probabilistic Forecasting
@@ -404,7 +422,7 @@ Let $P_s(t)$ indicate whether subject $s$ is present:
 P_s(t)=
 \begin{cases}
 1,&\text{Subject is present}\\
-0,&\text{Subject is non-prescent}
+0,&\text{Subject is non-present}
 \end{cases}
 ```
 
@@ -442,7 +460,7 @@ The presence constraint applies across all three process families.
 Historical non-presence suppresses observable occurrence intensity but
 does not suspend the underlying stochastic dynamics:
 
-- **Poisson:** Absence excludes the corresponding period from
+- **Poisson:** Non-presence excludes the corresponding period from
   observation exposure.
 - **Hawkes:** Excitation from previous occurrences continues to decay
   in elapsed time during non-presence.
@@ -594,7 +612,8 @@ Its temporal behaviour depends on the selected stochastic process:
 - **Calendar Poisson:** Intensity varies according to calendar effects.
 - **Hawkes:** Observed occurrences increase intensity through self-excitation, followed by decay.
 - **Calendar Hawkes:** Combines calendar-dependent baseline intensity with self-excitation.
-- **MMPP:** Conditional intensity reflects the inferred probabilities of latent intensity states.
+- **MMPP:** Intensity varies according to the inferred probabilities of latent intensity states.
+- **Calendar MMPP:** Combines deterministic calendar effects with latent-state intensity modulation.
 
 **Forecasted Intensity**
 
@@ -611,7 +630,7 @@ E\left[
 
 For history-dependent and latent-state models, this expectation accounts for uncertainty about future occurrences and latent-state transitions.
 
-Historical fitted intensity and forecasted expected intensity are represented along a unified time axis, distinguished by their historical or forecast status.
+The `intensity` forecast represents expected future intensity over the forecast horizon, with dimensions `time × subject`.
 
 **Relationship to Occurrence Count Probability**
 

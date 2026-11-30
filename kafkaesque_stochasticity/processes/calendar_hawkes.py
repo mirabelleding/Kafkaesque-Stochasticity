@@ -13,6 +13,7 @@ from .common import hawkes as _hawkes
 from .common import simulation
 from .common.calendar import calendar_exposure, calendar_values
 from .common.marks import mark_distribution
+from .common.optimization import select_result
 
 
 class CalendarHawkesProcess(StochasticProcess):
@@ -43,7 +44,7 @@ class CalendarHawkesProcess(StochasticProcess):
         bounds = [
             *[(-30, 30)] * len(baseline),
             *[(-10, 10)] * 31,
-            (0, 1 - 1e-6),
+            *[(0, 1 - 1e-6)] * len(baseline),
             (np.log(1 / (365 * 24)), np.log(3600)),
         ]
 
@@ -52,8 +53,8 @@ class CalendarHawkesProcess(StochasticProcess):
                 self._objective,
                 np.r_[
                     np.zeros_like(baseline),
-                    np.zeros(31), # 7 weekday coefficients + 24 hourly coefficients
-                    0.2,
+                    np.zeros(31),  # 7 weekday coefficients + 24 hourly coefficients
+                    np.full_like(baseline, 0.2),
                     np.log(decay),
                 ],
                 args=(histories, baseline, exposure),
@@ -63,20 +64,11 @@ class CalendarHawkesProcess(StochasticProcess):
             for decay in (1 / 168, 1 / 24, 1.0)
         ]
 
-        converged = [
-            result for result in results
-            if result.success and np.isfinite(result.fun)
-        ]
-
-        if not converged:
-            raise RuntimeError(
-                "Calendar Hawkes parameter estimation failed to converge."
-            )
-
-        result = min(converged, key=lambda r: r.fun)
+        result = select_result(results, self.name)
         self._optimization_result = result
 
-        coefficients = result.x[-33:-2]
+        n = len(baseline)
+        coefficients = result.x[n:n + 31]
         self._day_effects = coefficients[:7]
         self._hour_effects = coefficients[7:]
 
@@ -84,11 +76,11 @@ class CalendarHawkesProcess(StochasticProcess):
             self._day_effects[:, None] + self._hour_effects[None, :]
         )
 
-        self._eta = float(result.x[-2])
+        self._eta = result.x[n + 31:-1].copy()
         self._beta = float(np.exp(result.x[-1]))
         self._alpha = self._eta * self._beta
 
-        self._rates = baseline * np.exp(result.x[:-33])
+        self._rates = baseline * np.exp(result.x[:n])
 
         self._initial_excitation = _hawkes.initial_excitation(
             histories, self._alpha, self._beta,
@@ -116,31 +108,34 @@ class CalendarHawkesProcess(StochasticProcess):
         baseline: np.ndarray,
         exposure: np.ndarray,
     ) -> float:
-        rates = baseline * np.exp(params[:-33])
-        coefficients = params[-33:-2]
+        n = len(baseline)
+        rates = baseline * np.exp(params[:n])
+        coefficients = params[n:n + 31]
         calendar = np.exp(
             coefficients[:7, None] + coefficients[None, 7:]
         )
 
-        eta = params[-2]
+        eta = params[n + 31:-1]
         beta = np.exp(params[-1])
         alpha = eta * beta
 
         loss = self.regularization / 2 * (coefficients @ coefficients)
 
-        for mu, history, observed_exposure in zip(rates, histories, exposure):
+        for mu, amplitude, history, observed_exposure in zip(
+            rates, alpha, histories, exposure,
+        ):
             previous, integral = _hawkes.history_terms(
                 history.events, history.presence, beta,
             )
 
             intensity = (
                 mu * calendar[history.days, history.hours]
-                + alpha * previous
+                + amplitude * previous
             )
 
             loss += (
                 mu * (observed_exposure * calendar).sum()
-                + alpha * integral
+                + amplitude * integral
                 - np.log(intensity).sum()
             )
 

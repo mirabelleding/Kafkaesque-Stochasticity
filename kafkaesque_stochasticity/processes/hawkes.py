@@ -12,6 +12,7 @@ from .base import StochasticProcess
 from .common import hawkes as _hawkes
 from .common import simulation
 from .common.marks import mark_distribution
+from .common.optimization import select_result
 
 
 class HawkesProcess(StochasticProcess):
@@ -42,14 +43,18 @@ class HawkesProcess(StochasticProcess):
 
         bounds = [
             *[(-30, 0)] * len(baseline),
-            (0, 1 - 1e-6),
+            *[(0, 1 - 1e-6)] * len(baseline),
             (np.log(1 / (365 * 24)), np.log(3600)),
         ]
 
         results = [
             minimize(
                 self._objective,
-                np.r_[np.zeros_like(baseline), 0.2, np.log(decay)],
+                np.r_[
+                    np.zeros_like(baseline),
+                    np.full_like(baseline, 0.2),
+                    np.log(decay),
+                ],
                 args=(histories, baseline),
                 method="L-BFGS-B",
                 bounds=bounds,
@@ -57,24 +62,16 @@ class HawkesProcess(StochasticProcess):
             for decay in (1 / 168, 1 / 24, 1.0)
         ]
 
-        converged = [
-            result for result in results
-            if result.success and np.isfinite(result.fun)
-        ]
+        result = select_result(results, self.name)
 
-        if not converged:
-            raise RuntimeError(
-                "Hawkes parameter estimation failed to converge."
-            )
-
-        result = min(converged, key=lambda r: r.fun)
         self._optimization_result = result
 
-        self._eta = float(result.x[-2])
+        n = len(baseline)
+        self._eta = result.x[n:-1].copy()
         self._beta = float(np.exp(result.x[-1]))
         self._alpha = self._eta * self._beta
 
-        self._rates = baseline * np.exp(result.x[:-2])
+        self._rates = baseline * np.exp(result.x[:n])
 
         self._initial_excitation = _hawkes.initial_excitation(
             histories, self._alpha, self._beta,
@@ -99,23 +96,24 @@ class HawkesProcess(StochasticProcess):
         histories: list[_hawkes.History],
         baseline: np.ndarray,
     ) -> float:
-        rates = baseline * np.exp(params[:-2])
-        eta = params[-2]
+        n = len(baseline)
+        rates = baseline * np.exp(params[:n])
+        eta = params[n:-1]
         beta = np.exp(params[-1])
         alpha = eta * beta
 
         loss = 0.0
 
-        for mu, history in zip(rates, histories):
+        for mu, amplitude, history in zip(rates, alpha, histories):
             previous, integral = _hawkes.history_terms(
                 history.events, history.presence, beta,
             )
             exposure = np.diff(history.presence, axis=1).sum()
-            intensity = mu + alpha * previous
+            intensity = mu + amplitude * previous
 
             loss += (
                 mu * exposure
-                + alpha * integral
+                + amplitude * integral
                 - np.log(intensity).sum()
             )
 

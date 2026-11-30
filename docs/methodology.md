@@ -10,7 +10,7 @@ Statistical evaluation, inference and interpretation of Kafkaesque occurrences. 
 | Calendar dependence | Do weekday and hourly effects explain systematic variation in occurrence intensity? |
 | Self-excitation | Does occurrence history provide predictive information beyond baseline and calendar effects? |
 | Latent intensity regimes | Can persistent latent states explain temporal clustering? |
-| Severity dependence | Does `ka_score` provide information about latent intensity regimes or subsequent occurrences? |
+| Severity dependence | How do subject-specific severity distributions differ, and does a shared regime effect provide additional information about latent intensity states? |
 | Probabilistic forecasting | How accurately are occurrence counts, waiting times, subjects, and severity predicted? |
 
 ## Observation and Exposure Analysis
@@ -43,10 +43,10 @@ Calendar frequencies are likewise adjusted for exposure. Tied timestamps are ret
 | Model statistics | Process, observation period, occurrence count, subject count, exposure, parameter dimensionality, unpenalized likelihood and applicable information criteria |
 | Subject parameters | Baseline intensities and applicable state-dependent or derived intensities |
 | Calendar parameters | Weekday and hourly coefficients and intensity multipliers |
-| Excitation parameters | Excitation amplitude, decay rate, branching ratio, excitation half-life and expected cluster size |
+| Excitation parameters | Subject-specific excitation amplitudes, branching ratios, expected cluster sizes and descendants; shared decay rate and kernel half-life |
 | Latent-state parameters | State intensity contrast, transition rates, stationary state probabilities and expected holding times |
-| Mark parameters | Subject-specific or state-dependent severity probabilities |
-| Optimization diagnostics | Objective value, iteration count, function and gradient evaluations, convergence status and termination message |
+| Mark parameters | Subject-specific severity probabilities for Poisson and Hawkes; subject-specific probabilities separately for each shared latent state in MMPP |
+| Optimization diagnostics | Objective value, iteration count, function and gradient evaluations, termination message |
 
 Only applicable tables are displayed. Estimated parameters, derived quantities, optimization dimensions, independent parameter counts, penalized objectives and unpenalized likelihoods are distinguished.
 
@@ -60,9 +60,9 @@ Statistical significance, effect magnitude and predictive usefulness are assesse
 |---|---|
 | Baseline intensities | Differences in occurrence frequency across subjects |
 | Calendar coefficients | Relative changes in baseline intensity associated with weekdays and hours |
-| Excitation parameters | Magnitude, persistence and cumulative influence of preceding occurrences |
+| Excitation parameters | Subject-specific magnitude and cumulative influence of preceding occurrences; common kernel decay and subject-specific effective relaxation |
 | Latent-state parameters | Contrast and persistence of latent intensity regimes |
-| Mark distributions | Differences in conditional severity probabilities across subjects or latent states |
+| Mark distributions | Subject-specific severity profiles and shared state-dependent log-odds effects in MMPP |
 
 Uncertainty is assessed using justified covariance estimates, profile likelihood or simulation-based bootstrap intervals. Sparse observations, boundary estimates, non-identifiability and regularization may invalidate standard asymptotic intervals. Bootstrap procedures preserve exposure, the observation scheme and temporal dependence.
 
@@ -108,6 +108,21 @@ Here, $k$ denotes independently estimated parameters and $n$ the justified BIC s
 
 Use consistent likelihoods, fitting procedures and parameter counts: joint marked criteria include mark parameters, while temporal likelihood evaluated at jointly fitted MMPP parameters need not be maximized. Raw optimization dimensions may overstate independent parameter counts because of calendar redundancies and probability constraints.
 
+#### Nominal parameter counts
+
+Let $S$ denote the number of retained subjects with historical occurrences and $K=11$ the number of severity categories. Poisson and Hawkes estimate $S(K-1)$ independent categorical mark parameters; MMPP estimates $(S+1)(K-1)$ through subject-specific baseline logits and a shared state effect. Hawkes estimates $S$ branching ratios and one common decay rate. Calendar effects contribute 29 nominal independent temporal parameters (31 coefficients less two additive shift redundancies).
+
+| Process | Nominal temporal parameters | Nominal mark parameters | Numerical optimization dimensions |
+|---|---:|---:|---:|
+| Poisson | $S$ | $S(K-1)$ | 0 |
+| Calendar Poisson | $S+29$ | $S(K-1)$ | 31 |
+| Hawkes | $2S+1$ | $S(K-1)$ | $2S+1$ |
+| Calendar Hawkes | $2S+30$ | $S(K-1)$ | $2S+32$ |
+| MMPP | $S+3$ | $(S+1)(K-1)$ | $S+3+(S+1)(K-1)$ |
+| Calendar MMPP | $S+32$ | $(S+1)(K-1)$ | $S+34+(S+1)(K-1)$ |
+
+For five subjects, the nominal joint parameter counts are 55, 84, 61, 90, 68 and 97, respectively. Calendar Poisson profiles out subject baseline intensities analytically; Poisson and Hawkes mark probabilities are estimated empirically outside the numerical temporal optimizer. `compare_models()` uses the joint unpenalized likelihood and nominal joint parameter count. Compare temporal and joint likelihoods together to distinguish improvements in event timing from improvements in the severity specification.
+
 AIC and BIC at penalized estimates are nominal diagnostics; boundary estimates and latent-state degeneracy further limit their interpretation. BIC requires a point-process-specific sample-size convention, not automatically the number of records.
 
 ### Residual Diagnostics
@@ -138,7 +153,7 @@ Evaluate the conditional likelihood of unseen histories using only information a
 
 ### Occurrence Probability
 
-For an evaluation interval $j$, define $y_j=\mathbf1_{\{N_j>0\}}$ and let $p_j$ denote the forecast probability of at least one occurrence.
+For an evaluation interval $j$, define $y_j=\mathbf1_{\{N_j\gt 0\}}$ and let $p_j$ denote the forecast probability of at least one occurrence.
 
 Binary log loss is
 
@@ -187,9 +202,9 @@ Subject and severity marginals may be scored separately. Ordinal scores respect 
 
 ## Regularization and Hyperparameter Selection
 
-Calendar coefficients use L2 regularization; MMPP state-dependent mark distributions are regularized towards a smoothed empirical reference.
+Calendar coefficients use L2 regularization; MMPP subject- and state-dependent mark distributions are regularized towards their respective subject-specific smoothed empirical references. The mark cross-entropy penalty is averaged across subjects and summed across states. The shared effect imposes a common relative log-odds change rather than a common probability distribution.
 
-Select regularization strengths through chronological cross-validation, balancing predictive performance and parameter stability. Candidate values include $\{0.01,0.1,1,10,100\}$ and unregularized fits where identifiable. Construct mark references from training data only and reserve the final test period for evaluation. Assess sensitivity to penalties, initializations and parameter bounds.
+Select regularization strengths through chronological cross-validation, balancing predictive performance and parameter stability. Candidate values include $\{0.01,0.1,1,10,100\}$ and unregularized fits where identifiable. Construct mark references from training data only and reserve the final test period for evaluation. Assess sensitivity to penalties, initializations and parameter bounds. Inspect sparse severity categories, subject-specific branching ratios near zero or one, and weakly identified shared decay or latent-state effects.
 
 ## Computational Performance
 
@@ -202,10 +217,9 @@ Select regularization strengths through chronological cross-validation, balancin
 | `iterations` | Optimizer iteration count |
 | `objective_evaluations` | Number of objective function evaluations |
 | `gradient_evaluations` | Number of gradient evaluations |
-| `converged` | Reported optimization success |
 | `message` | Optimizer termination explanation |
 
-Construction and plotting are excluded. Multi-start runtime covers all starts; optimizer diagnostics describe the selected run. Convergence does not establish global optimality or identifiability.
+Construction and plotting are excluded. Multi-start runtime covers all starts; optimizer diagnostics describe the selected run. Failed estimation raises an exception rather than returning an unconverged result. Termination messages distinguish projected-gradient convergence, relative objective reduction and computational limits. Convergence does not establish global optimality or identifiability. Numerical-gradient cost scales with the optimization dimensionality; compare objective and gradient evaluation counts as well as elapsed runtime. See [Model Implementation](implementation.md#convergence-criteria-and-computational-budgets) for the dimension-dependent evaluation budget.
 
 Use repeated timings with fixed observations, cutoffs, forecast horizons, simulation settings and comparable environments. Verify numerical optimizations against likelihoods, fitted parameters and forecasts.
 
@@ -214,7 +228,7 @@ Use repeated timings with fixed observations, cutoffs, forecast horizons, simula
 For an empirical probability estimate from $M$ independent simulated trajectories, the approximate Monte Carlo standard error is
 
 ```math
-\operatorname{SE}(\widehat p)=\sqrt{\frac{p(1-p)}{M}}.
+\mathrm{SE}(\widehat p)=\sqrt{\frac{p(1-p)}{M}}.
 ```
 
 This quantifies simulation uncertainty, not parameter uncertainty. Rare-event estimation may require larger samples. PMF–CDF consistency is assessed using simulation-aware tolerances, alongside normalization, limiting cases and repeated-seed checks.
@@ -233,9 +247,4 @@ This quantifies simulation uncertainty, not parameter uncertainty. Rare-event es
 | `hawkes` vs. `mmpp` | Event-history dependence versus latent-regime dependence |
 | `calendar_hawkes` vs. `calendar_mmpp` | Event-history dependence versus latent-regime dependence after calendar adjustment |
 
-Calendar effects, unequal exposure, self-excitation and latent
-regimes may produce similar observable patterns. Comparative
-analysis assesses their relative explanatory and predictive
-value without establishing causation. Additional model
-complexity is justified by statistical evidence and predictive
-performance.
+Calendar effects, unequal exposure, self-excitation and latent regimes may produce similar observable patterns. Comparative analysis assesses their relative explanatory and predictive value without establishing causation. Hawkes estimates subject-specific within-subject excitation with shared decay, independent of severity. MMPP estimates subject-specific severity profiles with a shared latent-state effect; marks inform state inference without directly triggering transitions. These specifications separate individual characteristics from common stochastic mechanisms, but sparse observations, tied timestamps and weakly identified parameters limit inference. Additional model complexity is justified by statistical evidence and predictive performance. Use matched exposure, validation periods and predictive metrics across comparisons.

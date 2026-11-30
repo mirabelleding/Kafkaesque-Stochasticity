@@ -54,7 +54,7 @@ def history_data(
 
     changes = np.zeros((len(times), len(subjects)))
     subject_counts = np.zeros_like(changes)
-    mark_counts = np.zeros((len(times), len(scores)))
+    mark_counts = np.zeros((len(times), len(subjects), len(scores)))
 
     for subject, start, end in intervals:
         i = subject_index[subject]
@@ -63,8 +63,9 @@ def history_data(
 
     for subject, timestamp, score in events:
         i = time_index[timestamp]
-        subject_counts[i, subject_index[subject]] += 1
-        mark_counts[i, score_index[str(score)]] += 1
+        j = subject_index[subject]
+        subject_counts[i, j] += 1
+        mark_counts[i, j, score_index[str(score)]] += 1
 
     # Each row represents the interval preceding its timestamp.
     presence = np.vstack((
@@ -145,7 +146,7 @@ def filter_history(
 ) -> tuple[float, np.ndarray]:
     log_emission = (
         history.subject_counts @ np.log(rates).T
-        + history.mark_counts @ log_marks.T
+        + np.einsum("tsm,ksm->tk", history.mark_counts, log_marks)
     )
 
     total_rates = history.presence @ rates.T
@@ -411,11 +412,8 @@ def filter_calendar_history(
     history = plan.history
     log_emission = (
         history.subject_counts @ np.log(rates).T
-        + history.mark_counts @ log_marks.T
-        + (
-            history.subject_counts.sum(axis=1)
-            * np.log(calendar.ravel()[plan.event_slots])
-        )[:, None]
+        + np.einsum("tsm,ksm->tk", history.mark_counts, log_marks)
+        + (history.subject_counts.sum(axis=1) * np.log(calendar.ravel()[plan.event_slots]))[:, None]
     )
     emission_scale = log_emission.max(axis=1)
     factors[plan.emission_positions] *= np.exp(log_emission - emission_scale[:, None])[:, None, :]
@@ -435,12 +433,14 @@ def unpack_parameters(
     rates = np.stack((low, low * np.exp(params[n])))
     transition_rates = np.exp(params[n + 1:n + 3])
 
-    logits = np.column_stack((
-        params[n + 3:].reshape(2, score_count - 1),
-        np.zeros(2),
-    ))
+    coefficients = params[n + 3:].reshape(n + 1, score_count - 1)
+    subject_logits = coefficients[:-1]
+    state_effect = coefficients[-1]
 
-    return rates, transition_rates, log_softmax(logits, axis=1)
+    logits = np.stack((subject_logits, subject_logits + state_effect))
+    logits = np.pad(logits, ((0, 0), (0, 0), (0, 1)))
+
+    return rates, transition_rates, log_softmax(logits, axis=-1)
 
 
 def waiting_time_cdf(

@@ -11,6 +11,7 @@ from .base import StochasticProcess
 from .common import markov as _mmpp
 from .common import simulation
 from .common.calendar import elapsed_hours, hourly_intervals, interval_durations
+from .common.optimization import optimization_options, select_result
 
 
 class MMPPProcess(StochasticProcess):
@@ -35,16 +36,17 @@ class MMPPProcess(StochasticProcess):
         baseline = totals / exposure
 
         mark_counts = history.mark_counts.sum(axis=0) + 0.5
-        reference = mark_counts / mark_counts.sum()
-        logits = np.log(reference[:-1] / reference[-1])
-        tilt = np.linspace(-1, 1, len(reference))
+        reference = mark_counts / mark_counts.sum(axis=1, keepdims=True)
+        logits = np.log(reference[:, :-1] / reference[:, -1:])
+        mark_dimensions = (len(baseline) + 1) * (len(self._scores) - 1)
+        tilt = np.linspace(-1, 1, len(self._scores))
         tilt = tilt[:-1] - tilt[-1]
 
         bounds = [
             *[(-30, 20)] * len(baseline),
             (0, np.log(1000)),
             *[(np.log(1 / 8760), np.log(1.0))] * 2,
-            *[(-20, 20)] * (2 * (len(reference) - 1)),
+            *[(-20, 20)] * mark_dimensions,
         ]
 
         results = [
@@ -54,13 +56,13 @@ class MMPPProcess(StochasticProcess):
                     np.zeros_like(baseline),
                     np.log(contrast),
                     np.log([1 / low_duration, 1 / high_duration]),
-                    logits - direction * tilt,
-                    logits + direction * tilt,
+                    (logits - direction * tilt).ravel(),
+                    2 * direction * tilt,
                 ],
                 args=(history, baseline, reference),
                 method="L-BFGS-B",
                 bounds=bounds,
-                options={"maxiter": 500, "ftol": 1e-9},
+                options=optimization_options(len(bounds)),
             )
             for contrast, low_duration, high_duration, direction in (
                 (4, 168, 24, 0.5),
@@ -69,15 +71,7 @@ class MMPPProcess(StochasticProcess):
             )
         ]
 
-        converged = [
-            result for result in results
-            if result.success and np.isfinite(result.fun)
-        ]
-
-        if not converged:
-            raise RuntimeError("MMPP parameter estimation failed to converge.")
-
-        result = min(converged, key=lambda r: r.fun)
+        result = select_result(results, self.name)
         self._optimization_result = result
 
         self._rates, self._transition_rates, log_marks = self._parameters(
@@ -136,7 +130,8 @@ class MMPPProcess(StochasticProcess):
         )
 
         return float(
-            -likelihood - self.mark_regularization * (log_marks @ reference).sum()
+            -likelihood
+            - self.mark_regularization * (log_marks * reference).sum() / len(reference)
         )
 
     def _forecast_state(self, start: datetime) -> np.ndarray:
@@ -207,7 +202,9 @@ class MMPPProcess(StochasticProcess):
 
         subject_probabilities = self._rates / totals[:, None]
         probabilities = (
-            subject_probabilities.T @ (mass[:, None] * self._state_marks)
+            np.einsum(
+                "k,ks,ksm->sm", mass, subject_probabilities, self._state_marks,
+            )
         ) / mass.sum()
 
         return xr.DataArray(
