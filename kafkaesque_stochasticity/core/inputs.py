@@ -17,7 +17,7 @@ PRESENCE_COLUMNS = ("subject", "start", "end")
 @dataclass(frozen=True)
 class Inputs:
     occurrences: pl.DataFrame
-    presence: pl.DataFrame | None
+    presence: pl.DataFrame
 
     def __init__(
         self,
@@ -25,32 +25,16 @@ class Inputs:
         presence: RecordsInput | None = None,
     ) -> None:
         occurrences = validate_occurrences(to_polars(occurrences))
-        presence = (
-            validate_presence(to_polars(presence))
-            if presence is not None
-            else None
-        )
 
         if presence is not None:
+            presence = validate_presence(
+                to_polars(presence),
+                latest_occurrence=occurrences["occurred_at"].max(),
+            )
             validate_occurrence_presence(occurrences, presence)
             presence = _filter_presence(occurrences, presence)
-
         else:
-            start = occurrences["occurred_at"].min()
-            end = occurrences["occurred_at"].max()
-
-            if start == end:
-                raise ValueError(
-                    "Cannot infer observation exposure from a single timestamp."
-                )
-
-            subjects = occurrences["subject"].unique().to_list()
-
-            presence = pl.DataFrame({
-                "subject": subjects,
-                "start": [start] * len(subjects),
-                "end": [end + timedelta(seconds=1)] * len(subjects),
-            })
+            presence = _infer_presence(occurrences)
 
         object.__setattr__(self, "occurrences", occurrences)
         object.__setattr__(self, "presence", presence)
@@ -111,12 +95,18 @@ def _datetime_column(data: pl.DataFrame, column: str) -> pl.DataFrame:
     return data
 
 
-def _impute_end_timestamp(data: pl.DataFrame) -> pl.DataFrame:
-    return data.with_columns(
-        pl.col("end").fill_null(
-            datetime.now().replace(microsecond=0)
-        )
+def _impute_end_timestamp(
+    data: pl.DataFrame,
+    latest_occurrence: datetime | None = None,
+) -> pl.DataFrame:
+    now = datetime.now().replace(microsecond=0)
+
+    end = (
+        now if latest_occurrence is None
+        else max(now, latest_occurrence + timedelta(seconds=1))
     )
+
+    return data.with_columns(pl.col("end").fill_null(end))
 
 
 def validate_occurrences(data: pl.DataFrame) -> pl.DataFrame:
@@ -137,14 +127,17 @@ def validate_occurrences(data: pl.DataFrame) -> pl.DataFrame:
         ) from exc
 
 
-def validate_presence(data: pl.DataFrame) -> pl.DataFrame:
+def validate_presence(
+    data: pl.DataFrame,
+    latest_occurrence: datetime | None = None,
+) -> pl.DataFrame:
     _validate_dataframe(data, PRESENCE_COLUMNS, nullable=("end",))
 
     data = (
         data
         .pipe(_datetime_column, "start")
         .pipe(_datetime_column, "end")
-        .pipe(_impute_end_timestamp)
+        .pipe(_impute_end_timestamp, latest_occurrence)
     )
 
     if (data["start"] >= data["end"]).any():
@@ -208,3 +201,22 @@ def _filter_presence(
         )
 
     return presence.join(subjects, on="subject", how="semi")
+
+
+def _infer_presence(occurrences: pl.DataFrame) -> pl.DataFrame:
+    start = occurrences["occurred_at"].min()
+    end = occurrences["occurred_at"].max()
+
+    if start == end:
+        raise ValueError(
+            "Cannot infer observation exposure from a single timestamp."
+        )
+
+    return (
+        occurrences.select("subject")
+        .unique()
+        .with_columns(
+            start=pl.lit(start),
+            end=pl.lit(end + timedelta(seconds=1)),
+        )
+    )

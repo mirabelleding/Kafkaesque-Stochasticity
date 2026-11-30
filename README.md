@@ -410,7 +410,9 @@ The objective is to forecast **occurrences timing, subjects involved, and the `k
 
 ### 1. Observations and Forecast Intervals
 
-Let $[a,b]$ denote the forecast interval. Historical observations are assumed complete within the observation period; **intervals without recorded occurrences are treated as having zero occurrences.**
+Let $[a,b]$ denote the forecast interval. Historical observations are assumed complete within the observation period; **presence intervals without recorded occurrences are treated as having zero occurrences.**
+
+Subjects without any recorded occurrences throughout the observation period are excluded from modelling.
 
 All timestamps and presence intervals must use a consistent time basis.
 
@@ -452,6 +454,14 @@ When provided, `presence` represents the complete historical exposure
 record. All occurrences must fall within the corresponding subjects'
 presence intervals.
 
+For ongoing presence intervals (`end=None`), the end timestamp is imputed as:
+
+```math
+t_{\mathrm{end}}=\max(t_{\mathrm{now}},t_{\mathrm{latest}}+1\mathrm{s})
+```
+
+where $t_{\mathrm{now}}$ is the system time and $t_{\mathrm{latest}}$ is the latest observed occurrence timestamp.
+
 When `presence=None`, continuous historical exposure is assumed for
 all observed subjects, from the earliest to the latest occurrence
 timestamp, with a minimal extension to the final boundary.
@@ -480,6 +490,7 @@ P_s(t)=1,\qquad t\in[a,b)
 ```math
 \tau_s(a,b)=b-a
 ```
+
 
 ### 3. Hourly Occurrence Count Distribution
 
