@@ -1,88 +1,18 @@
-# Kafkaesque Stochasticity
+# Stochasticity-Engine
+A computational framework for the modelling and investigation of stochastic phenomena, encompassing a composable modelling engine, interactive analytical tools and empirical studies.
 
-This study examines the stochastic behaviour of Kafkaesque occurrences amidst the intricacies of existential absurdity, exploring temporal patterns, event dependence, latent states, and probabilistic forecasting through competing stochastic process models.
+*Currently supporting temporal point process models.*
 
-> *і смішно, і грішно.*
-
-*For further [retrospections](https://github.com/mirabelleding/418teapot#pot_monologue).*
-
-## Data Structures
-
-### Occurrences
-
-```json
-{
-    "occurred_at": "2026-11-04 14:00:00",
-    "environment": "Others",
-    "modality": "Message",
-    "subject": "annoyance_1",
-    "ka_score": 9,
-    "testimony": "'Tis some remarkable happenstance of absurdity."
-}
-```
-
-| Attribute | Description |
-|---|---|
-| `occurred_at` | Timestamp of the occurrence |
-| `environment` | Environmental context |
-| `modality` | Interaction modality |
-| `subject` | Subject associated with the occurrence |
-| `ka_score` | **Kafkaesque Absurdity Score**: <br>An integer from `1` to `10`, its string representation (`"1"`–`"10"`), or `"inf"`. <br> *Higher finite scores indicate greater perceived absurdity without implying proportional differences in magnitude. <br> `"inf"` denotes severity beyond the finite scale and should be assigned sparingly, reserved for exceptional occurrences.* |
-| `testimony` |  Description of the occurrence; *retained for descriptive and retrospective purposes, excluded from stochastic model estimation and forecasting.* |
-
-#### Kafkaesque Absurdity Score - Scoring Guidelines
-
-| Score | Severity | Description |
-|---|---|---|
-| 1–3 | Mild | Minor irrationality, logical inconsistency or bureaucratic inefficiency with limited practical consequences. |
-| 4–6 | Moderate | Evidently unreasonable or counterproductive behaviour that obstructs productivity, rational decision-making or the stated objective. |
-| 7–9 | Severe | Fundamental contradictions, substantial disregard for established facts, logical reasoning or practical constraints, with significant actual or potential consequences. |
-| 10 | Extreme | Exceptional absurdity involving profound contradictions, an inversion of the stated objective or a fundamental disregard for rational, ethical or operational principles. |
-| ∞ | Transcendent | Absurdity beyond the meaningful limits of the finite scoring framework, for which conventional severity comparisons become inadequate. |
-
-### Subject Presence
-`presence` is subject-specific and supports multiple intervals.
-
-*When provided, it defines the complete exposure intervals, preventing non-presence from being misinterpreted as reduced occurrence intensity. All associated occurrences must fall within their subjects' presence intervals.*
-
-```json
-{
-    "subject": "annoyance_1",
-    "start": "2026-01-01 00:00:00",
-    "end": "2026-07-01 23:59:59",
-}
-```
-| Attribute | Description |
-|---|---|
-| `subject` | Subject identifier |
-| `start` | Beginning of the presence interval |
-| `end` | End of the presence interval (exclusive) |
-
-
-### Data Storage
-
-The project utilizes **Supabase PostgreSQL** for collection and storage of observations. For details, refer to the [Supabase Module](supabase/).
-
-*The modelling library is **independent of Supabase and PostgreSQL**, accepting observations regardless of their original data source.*
-
-
-## Kafkaesque Model
-
+# Models
 The model accepts occurrence records and optional subject-presence data as `mappings` or Pandas/Polars `DataFrame` objects.
 
 ### Instantiation and Model Fitting
 
 ```python
-model = KafkaesqueModel(
-    occurrences=occurrences,
-    presence=presence,
-    process="mmpp",
-)
+model = ...
 
 model.fit()
 ```
-The `process` argument accepts `"poisson"`, `"calendar_poisson"`,
-`"hawkes"`, `"calendar_hawkes"`, `"mmpp"`, or `"calendar_mmpp"`.
 
 *`presence` is optional.*
 

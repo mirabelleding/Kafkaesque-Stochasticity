@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "Kafkaesque-Stochasticity"
+name = "Stochasticity-Engine"
 version = "0.1.0"
 description = "A stochastic framework for modelling and forecasting Kafkaesque occurrences."
 readme = "README.md"
@@ -31,8 +31,8 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/mirabelleding/Kafkaesque-Stochasticity"
+Repository = "https://github.com/mirabelleding/Stochasticity-Engine"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["kafkaesque_stochasticity*"]
+include = ["stochasticity_engine*"]

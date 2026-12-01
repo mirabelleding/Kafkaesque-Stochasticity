@@ -69,7 +69,7 @@ def integrated_decay(
     return -np.expm1(-beta * duration) / beta
 
 
-def history_terms(
+def excitation_terms(  #renamed from historical terms
     events: np.ndarray,
     presence: np.ndarray,
     beta: float,
@@ -87,6 +87,11 @@ def history_terms(
             counts[i - 1] + previous[i - 1]
         )
 
+    within = np.arange(events.size) - np.repeat(
+        np.cumsum(counts) - counts,
+        counts,
+    )
+
     left = np.maximum(presence[:, 0, None] - events, 0)
     right = np.maximum(presence[:, 1, None] - events, 0)
 
@@ -95,7 +100,7 @@ def history_terms(
         * integrated_decay(right - left, beta)
     ).sum()
 
-    return previous[inverse], float(integral)
+    return previous[inverse] + within, float(integral)
 
 
 def initial_excitation(
