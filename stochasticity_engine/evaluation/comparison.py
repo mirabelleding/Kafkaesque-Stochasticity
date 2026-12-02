@@ -5,9 +5,9 @@ from inspect import isabstract
 
 import polars as pl
 
-from kafkaesque_stochasticity.core._types import RecordsInput
-from kafkaesque_stochasticity.model import KafkaesqueModel
-from kafkaesque_stochasticity.processes.base import StochasticProcess
+from stochasticity_engine.core._types import RecordsInput
+from stochasticity_engine.model import KafkaesqueModel
+from stochasticity_engine.processes.base import StochasticProcess
 
 
 def compare_models(

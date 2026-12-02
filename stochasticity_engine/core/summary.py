@@ -6,7 +6,7 @@ from html import escape
 import numpy as np
 import polars as pl
 
-from kafkaesque_stochasticity.processes.base import StochasticProcess
+from stochasticity_engine.processes.base import StochasticProcess
 
 from ._types import KA_SCORE
 

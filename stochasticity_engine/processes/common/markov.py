@@ -8,7 +8,7 @@ import numpy as np
 from scipy.linalg import expm
 from scipy.special import log_softmax
 
-from kafkaesque_stochasticity.core.inputs import Inputs
+from stochasticity_engine.core.inputs import Inputs
 
 from .calendar import elapsed_hours, hourly_intervals, weekly_partition
 

@@ -8,7 +8,7 @@ import numpy as np
 import xarray as xr
 from scipy.integrate import quad_vec
 
-from kafkaesque_stochasticity.core.inputs import Inputs
+from stochasticity_engine.core.inputs import Inputs
 
 from .calendar import elapsed_hours, hourly_intervals
 

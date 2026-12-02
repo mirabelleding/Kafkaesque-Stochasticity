@@ -9,8 +9,8 @@ import polars as pl
 import xarray as xr
 from scipy.special import xlogy
 
-from kafkaesque_stochasticity.core.inputs import Inputs
-from kafkaesque_stochasticity.core.outputs import Outputs
+from stochasticity_engine.core.inputs import Inputs
+from stochasticity_engine.core.outputs import Outputs
 
 
 class StochasticProcess(ABC):
