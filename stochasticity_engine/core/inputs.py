@@ -1,43 +1,70 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import NamedTuple
+from warnings import warn
 
 import pandas as pd
 import polars as pl
 
-from ._types import KA_SCORE, RecordsInput
-
-OCCURRENCE_COLUMNS = (
-    "occurred_at", "environment", "modality", "subject", "ka_score"
-)
-PRESENCE_COLUMNS = ("subject", "start", "end")
+from ._types import RecordsInput
 
 
-@dataclass(frozen=True)
+class ColumnsMapping(NamedTuple):
+    timestamp: str
+    dimension: str | None
+    marks: tuple[str, ...]
+
+
 class Inputs:
-    occurrences: pl.DataFrame
-    presence: pl.DataFrame
-
     def __init__(
         self,
         occurrences: RecordsInput,
-        presence: RecordsInput | None = None,
+        exposure: RecordsInput | None = None,
+        *,
+        timestamp: str,
+        dimension: str | None = None,
+        marks: str | Sequence[str] | None = None,
     ) -> None:
-        occurrences = validate_occurrences(to_polars(occurrences))
+        marks = (marks,) if isinstance(marks, str) else tuple(marks or ())
 
-        if presence is not None:
-            presence = validate_presence(
-                to_polars(presence),
-                latest_occurrence=occurrences["occurred_at"].max(),
+        self.columns_mapping = ColumnsMapping(
+            timestamp=timestamp,
+            dimension=dimension,
+            marks=marks,
+        )
+
+        occurrences = validate_occurrences(
+            to_polars(occurrences),
+            self.columns_mapping,
+        )
+
+        if exposure is not None:
+            exposure = validate_exposure(
+                to_polars(exposure),
+                dimension=dimension,
+                latest_occurrence=occurrences[timestamp].max(),
             )
-            validate_occurrence_presence(occurrences, presence)
-            presence = _filter_presence(occurrences, presence)
-        else:
-            presence = _infer_presence(occurrences)
 
-        object.__setattr__(self, "occurrences", occurrences)
-        object.__setattr__(self, "presence", presence)
+            validate_occurrence_exposure(
+                occurrences,
+                exposure,
+                timestamp=timestamp,
+                dimension=dimension,
+            )
+        else:
+            exposure = _infer_exposure(
+                occurrences,
+                timestamp=timestamp,
+                dimension=dimension,
+            )
+
+        self.occurrences = occurrences
+        self.exposure = exposure
+
+
+EXPOSURE_INTERVAL_COLS = ["start", "end"]
 
 
 def to_polars(data: RecordsInput) -> pl.DataFrame:
@@ -47,11 +74,7 @@ def to_polars(data: RecordsInput) -> pl.DataFrame:
     if isinstance(data, pd.DataFrame):
         return pl.from_pandas(data)
 
-    return pl.DataFrame(
-        data,
-        schema_overrides={"ka_score": pl.String},
-        strict=False,
-    )
+    return pl.DataFrame(data, infer_schema_length=None)
 
 
 def _validate_dataframe(
@@ -77,7 +100,7 @@ def _validate_dataframe(
         raise ValueError(f"Null values in: {null_columns}")
 
 
-def _datetime_column(data: pl.DataFrame, column: str) -> pl.DataFrame:
+def _to_datetime(data: pl.DataFrame, column: str) -> pl.DataFrame:
     dtype = data.schema[column]
 
     if dtype == pl.String:
@@ -85,12 +108,26 @@ def _datetime_column(data: pl.DataFrame, column: str) -> pl.DataFrame:
             raise ValueError(f"{column!r} must contain valid timestamps")
 
         try:
-            data = data.with_columns(pl.col(column).str.to_datetime(strict=True))
+            data = data.with_columns(
+                data[column].str.to_datetime(strict=True)
+            )
         except pl.exceptions.PolarsError as exc:
             raise ValueError(f"Invalid datetime values in {column!r}") from exc
 
-    elif dtype.base_type() != pl.Datetime:
+        dtype = data.schema[column]
+
+    if dtype.base_type() != pl.Datetime:
         raise TypeError(f"{column!r} must contain datetime values")
+
+    if dtype.time_zone is not None:
+        warn(
+            f"Timezone information in {column!r} is discarded.",
+            UserWarning,
+            stacklevel=2,
+        )
+        data = data.with_columns(
+            pl.col(column).dt.replace_time_zone(None)
+        )
 
     return data
 
@@ -99,97 +136,155 @@ def _impute_end_timestamp(
     data: pl.DataFrame,
     latest_occurrence: datetime | None = None,
 ) -> pl.DataFrame:
-    now = datetime.now().replace(microsecond=0)
+    now = datetime.now()
 
     end = (
         now if latest_occurrence is None
         else max(now, latest_occurrence + timedelta(seconds=1))
     )
 
-    return data.with_columns(pl.col("end").fill_null(end))
-
-
-def validate_occurrences(data: pl.DataFrame) -> pl.DataFrame:
-    _validate_dataframe(data, OCCURRENCE_COLUMNS)
-    data = _datetime_column(data, "occurred_at")
-
-    try:
+    if data["end"].null_count() == data.height:
         return data.with_columns(
-            pl.col("ka_score")
-            .cast(pl.String)
-            .str.replace(r"\.0+$", "")
-            .cast(KA_SCORE, strict=True)
+            pl.lit(end, dtype=data.schema["start"]).alias("end")
         )
-    except pl.exceptions.PolarsError as exc:
-        raise ValueError(
-            "'ka_score' must be an integer from 1 to 10, "
-            'its string representation, or "inf".'
-        ) from exc
 
-
-def validate_presence(
-    data: pl.DataFrame,
-    latest_occurrence: datetime | None = None,
-) -> pl.DataFrame:
-    _validate_dataframe(data, PRESENCE_COLUMNS, nullable=("end",))
-
-    data = (
-        data
-        .pipe(_datetime_column, "start")
-        .pipe(_datetime_column, "end")
-        .pipe(_impute_end_timestamp, latest_occurrence)
+    return data.with_columns(
+        pl.col("end").fill_null(
+            pl.lit(end, dtype=data.schema["end"])
+        )
     )
 
+def validate_occurrences(
+    data: pl.DataFrame,
+    columns_mapping: ColumnsMapping,
+) -> pl.DataFrame:
+    timestamp, dimension, marks = columns_mapping
+
+    required_cols = (
+        (timestamp, dimension, *marks)
+        if dimension is not None
+        else (timestamp, *marks)
+    )
+
+    if len(required_cols) != len(set(required_cols)):
+        raise ValueError("Timestamp, dimension and mark column names must be distinct.")
+
+    if columns_mapping.dimension in EXPOSURE_INTERVAL_COLS:
+        raise ValueError(
+            "Dimension column name conflicts with exposure boundary "
+            f"columns {EXPOSURE_INTERVAL_COLS}."
+        )
+
+    _validate_dataframe(data, required_cols)
+
+    return (
+        data
+        .pipe(_to_datetime, columns_mapping.timestamp)
+        .pipe(encode_marks, columns_mapping.marks)
+    )
+
+
+def validate_exposure(
+    data: pl.DataFrame,
+    dimension: str | None = None,
+    latest_occurrence: datetime | None = None,
+) -> pl.DataFrame:
+    required_cols = (
+        (dimension, *EXPOSURE_INTERVAL_COLS)
+        if dimension is not None
+        else EXPOSURE_INTERVAL_COLS
+    )
+
+    _validate_dataframe(data, required_cols, nullable=("end",))
+
+    data = _to_datetime(data, "start")
+
+    if data["end"].null_count() != data.height:
+        data = _to_datetime(data, "end")
+
+    data = _impute_end_timestamp(data, latest_occurrence)
+
     if (data["start"] >= data["end"]).any():
-        raise ValueError("Presence interval start must precede end.")
+        raise ValueError("Exposure interval start must precede end.")
+
+    previous_end = pl.col("end").shift()
+
+    if dimension is not None:
+        previous_end = previous_end.over(dimension)
 
     overlaps = (
-        data.sort("subject", "start")
-        .with_columns(
-            previous_end=pl.col("end").shift().over("subject")
-        )
-        .filter(pl.col("start") < pl.col("previous_end"))
+        data.sort(*required_cols)
+        .filter(pl.col("start") < previous_end)
     )
 
     if not overlaps.is_empty():
-        raise ValueError("Overlapping presence intervals for the same subject.")
+        raise ValueError("Overlapping exposure intervals.")
 
     return data
 
 
-def validate_occurrence_presence(
+def validate_occurrence_exposure(
     occurrences: pl.DataFrame,
-    presence: pl.DataFrame,
+    exposure: pl.DataFrame,
+    *,
+    timestamp: str,
+    dimension: str | None,
 ) -> None:
+    dimension_expr = (
+        (pl.col(dimension).cast(pl.String).alias("_dimension"),)
+        if dimension is not None
+        else ()
+    )
+
     invalid = (
-        occurrences.with_row_index("_occurrence_index")
-        .join(presence, on="subject", how="left")
-        .group_by("_occurrence_index")
-        .agg(
-            (
-                (pl.col("occurred_at") >= pl.col("start"))
-                & (pl.col("occurred_at") < pl.col("end"))
-            )
-            .fill_null(False)
-            .any()
-            .alias("within_presence")
+        occurrences
+        .select(pl.col(timestamp).alias("_timestamp"), *dimension_expr)
+        .sort("_timestamp")
+        .join_asof(
+            exposure.select("start", "end", *dimension_expr).sort("start"),
+            left_on="_timestamp",
+            right_on="start",
+            by="_dimension" if dimension is not None else None,
+            strategy="backward",
+            check_sortedness=False,
         )
-        .filter(~pl.col("within_presence"))
+        .filter(
+            pl.col("end").is_null()
+            | (pl.col("_timestamp") >= pl.col("end"))
+        )
     )
 
     if not invalid.is_empty():
-        raise ValueError(
-            "Occurrences outside subject presence intervals."
-        )
+        raise ValueError("Occurrences outside exposure intervals.")
 
-def _filter_presence(
+
+def encode_marks(
+    data: pl.DataFrame,
+    marks: Sequence[str],
+) -> pl.DataFrame:
+    return data.with_columns(
+        pl.col(mark).cast(pl.String).cast(
+            pl.Enum(
+                data[mark]
+                .cast(pl.String)
+                .unique()
+                .sort()
+                .to_list()
+            )
+        )
+        for mark in marks
+        if not isinstance(data.schema[mark], pl.Enum)
+    )
+
+
+def _filter_exposure(
     occurrences: pl.DataFrame,
-    presence: pl.DataFrame,
+    exposure: pl.DataFrame,
 ) -> pl.DataFrame:
     subjects = occurrences.select("subject").unique()
 
     excluded = (
-        presence.select("subject")
+        exposure.select("subject")
         .unique()
         .join(subjects, on="subject", how="anti")
     )
@@ -200,23 +295,36 @@ def _filter_presence(
             ", ".join(sorted(excluded["subject"].to_list())),
         )
 
-    return presence.join(subjects, on="subject", how="semi")
+    return exposure.join(subjects, on="subject", how="semi")
 
 
-def _infer_presence(occurrences: pl.DataFrame) -> pl.DataFrame:
-    start = occurrences["occurred_at"].min()
-    end = occurrences["occurred_at"].max()
+def _infer_exposure(
+    occurrences: pl.DataFrame,
+    *,
+    timestamp: str,
+    dimension: str | None,
+) -> pl.DataFrame:
+    start = occurrences[timestamp].min()
+    end = occurrences[timestamp].max()
 
     if start == end:
         raise ValueError(
-            "Cannot infer observation exposure from a single timestamp."
+            "Cannot infer exposure from a single timestamp."
         )
 
+    end += timedelta(seconds=1)
+
+    if dimension is None:
+        return pl.DataFrame({
+            "start": [start],
+            "end": [end],
+        })
+
     return (
-        occurrences.select("subject")
+        occurrences.select(dimension)
         .unique()
         .with_columns(
             start=pl.lit(start),
-            end=pl.lit(end + timedelta(seconds=1)),
+            end=pl.lit(end),
         )
     )

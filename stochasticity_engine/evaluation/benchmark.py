@@ -6,7 +6,7 @@ from inspect import isabstract
 from time import perf_counter
 
 from stochasticity_engine.core._types import RecordsInput
-from stochasticity_engine.model import KafkaesqueModel
+from stochasticity_engine._model import KafkaesqueModel
 from stochasticity_engine.processes.base import StochasticProcess
 
 
